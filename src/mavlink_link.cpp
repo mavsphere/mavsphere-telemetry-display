@@ -33,60 +33,63 @@ bool MavlinkLink::isLinkAlive(uint32_t staleAfterMs) const {
 void MavlinkLink::poll() {
     if (!uart_) return;
 
+    uint8_t chunk[64];
+    int avail;
+    while ((avail = uart_->available()) > 0) {
+        size_t n = 0;
+        while (n < sizeof(chunk) && n < (size_t)avail) chunk[n++] = (uint8_t)uart_->read();
+        if (tap_) tap_(chunk, n);
+        for (size_t i = 0; i < n; i++) feedByte(chunk[i]);
+    }
+}
+
+void MavlinkLink::feedByte(uint8_t c) {
     mavlink_message_t msg;
     mavlink_status_t status;
 
-    while (uart_->available() > 0) {
-        uint8_t c = (uint8_t)uart_->read();
+    if (!mavlink_parse_char(MAVLINK_COMM_0, c, &msg, &status)) return;
 
-        if (mavlink_parse_char(MAVLINK_COMM_0, c, &msg, &status)) {
-            // Ignore anything not from the flight controller (GCS, radio,
-            // gimbal...), so their heartbeats can't make a dead link look alive.
-            if (msg.compid != MAV_COMP_ID_AUTOPILOT1) continue;
+    // Ignore anything not from the flight controller (GCS, radio, gimbal...),
+    // so their heartbeats can't make a dead link look alive.
+    if (msg.compid != MAV_COMP_ID_AUTOPILOT1) return;
 
-            uint32_t now = millis();
+    uint32_t now = millis();
 
-            switch (msg.msgid) {
-                case MAVLINK_MSG_ID_HEARTBEAT: {
-                    snapshot_.heartbeatSeen = true;
-                    snapshot_.lastHeartbeatMs = now;
-                    break;
-                }
+    switch (msg.msgid) {
+        case MAVLINK_MSG_ID_HEARTBEAT:
+            snapshot_.heartbeatSeen = true;
+            snapshot_.lastHeartbeatMs = now;
+            break;
 
-                case MAVLINK_MSG_ID_ATTITUDE: {
-                    mavlink_attitude_t att;
-                    mavlink_msg_attitude_decode(&msg, &att);
-                    snapshot_.rollDeg  = att.roll  * RAD_TO_DEG;
-                    snapshot_.pitchDeg = att.pitch * RAD_TO_DEG;
-                    snapshot_.lastAttitudeMs = now;
-                    break;
-                }
-
-                case MAVLINK_MSG_ID_VFR_HUD: {
-                    mavlink_vfr_hud_t vfr;
-                    mavlink_msg_vfr_hud_decode(&msg, &vfr);
-                    snapshot_.airspeedMps    = vfr.airspeed;
-                    snapshot_.groundspeedMps = vfr.groundspeed;
-                    snapshot_.climbMps       = vfr.climb;
-                    // vfr.alt is barometric alt (AMSL, from EKF) — the FC's
-                    // best altitude estimate. Handy as a cross-check against
-                    // GLOBAL_POSITION_INT below.
-                    snapshot_.lastVfrHudMs = now;
-                    break;
-                }
-
-                case MAVLINK_MSG_ID_GLOBAL_POSITION_INT: {
-                    mavlink_global_position_int_t pos;
-                    mavlink_msg_global_position_int_decode(&msg, &pos);
-                    snapshot_.altMslM = pos.alt / 1000.0f;          // mm -> m, AMSL
-                    snapshot_.altRelM = pos.relative_alt / 1000.0f; // mm -> m, above home
-                    snapshot_.lastPosMs = now;
-                    break;
-                }
-
-                default:
-                    break; // ignore everything else
-            }
+        case MAVLINK_MSG_ID_ATTITUDE: {
+            mavlink_attitude_t att;
+            mavlink_msg_attitude_decode(&msg, &att);
+            snapshot_.rollDeg  = att.roll  * RAD_TO_DEG;
+            snapshot_.pitchDeg = att.pitch * RAD_TO_DEG;
+            snapshot_.lastAttitudeMs = now;
+            break;
         }
+
+        case MAVLINK_MSG_ID_VFR_HUD: {
+            mavlink_vfr_hud_t vfr;
+            mavlink_msg_vfr_hud_decode(&msg, &vfr);
+            snapshot_.airspeedMps    = vfr.airspeed;
+            snapshot_.groundspeedMps = vfr.groundspeed;
+            snapshot_.climbMps       = vfr.climb;
+            snapshot_.lastVfrHudMs   = now;
+            break;
+        }
+
+        case MAVLINK_MSG_ID_GLOBAL_POSITION_INT: {
+            mavlink_global_position_int_t pos;
+            mavlink_msg_global_position_int_decode(&msg, &pos);
+            snapshot_.altMslM = pos.alt / 1000.0f;          // mm -> m, AMSL
+            snapshot_.altRelM = pos.relative_alt / 1000.0f; // mm -> m, above home
+            snapshot_.lastPosMs = now;
+            break;
+        }
+
+        default:
+            break;
     }
 }

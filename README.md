@@ -31,9 +31,26 @@ On the flight controller, set the stream rates for the radio's port so that
 ATTITUDE (Extra1), VFR_HUD (Extra2) and GLOBAL_POSITION_INT (Position) are
 sent. Nothing here requests them.
 
+## Sharing telemetry over Wi-Fi
+
+Copy `include/wifi_credentials.h.example` to `include/wifi_credentials.h` and
+edit it (it is git-ignored). Every unit must use the same values.
+
+| Build | Use |
+|---|---|
+| `pio run -e instrument` | Wired to the radio only |
+| `pio run -e instrument_relay` | Wired to the radio, and relays it as a Wi-Fi access point |
+| `pio run -e instrument_wifi` | No radio: joins the relay and receives |
+| `pio run -e gateway` | Screenless relay on a plain ESP32 (radio TX -> GPIO16) |
+
+Only one unit needs the radio. A laptop joins the same network and listens for
+UDP on port 14550 to get the raw MAVLink stream. Not tested on hardware: check
+that the relay unit keeps drawing smoothly, and test the Wi-Fi range.
+
 ## Code
 
 - `src/main.cpp` - screens, switching, saved choice
+- `src/relay.*`, `src/wifi_source.*`, `src/gateway_main.cpp` - Wi-Fi relay, receiver and screenless gateway
 - `src/input.*` - touch and BOOT button
 - `src/mavlink_link.*` - MAVLink parsing and stale-data detection
 - `src/horizon_ui.*`, `src/gauge_ui.*` - drawing

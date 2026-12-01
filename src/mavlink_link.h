@@ -40,6 +40,14 @@ public:
     // are waiting and updates `data` as complete MAVLink messages parse.
     void poll();
 
+    // Called with each chunk of raw bytes read from the UART, before parsing,
+    // so a relay can forward them unchanged.
+    using ByteTap = void (*)(const uint8_t *data, size_t len);
+    void setTap(ByteTap tap) { tap_ = tap; }
+
+    // Feed one raw byte to the parser (used by poll() and the Wi-Fi source).
+    void feedByte(uint8_t c);
+
     const TelemetrySnapshot &data(uint32_t staleAfterMs = 2000);
 
     // True if we've heard the autopilot's heartbeat recently. Use this to grey
@@ -49,4 +57,5 @@ public:
 private:
     HardwareSerial *uart_ = nullptr;
     TelemetrySnapshot snapshot_;
+    ByteTap tap_ = nullptr;
 };

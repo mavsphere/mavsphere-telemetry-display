@@ -9,6 +9,23 @@
 #include "instrument_configs.h"
 #include "input.h"
 
+// ---- Telemetry source, chosen per build (see platformio.ini) ------------
+//   default           wired radio only
+//   RELAY_WIFI        wired radio, plus this unit relays it over Wi-Fi
+//   TELEMETRY_VIA_WIFI  no radio: receives the relay's stream over Wi-Fi
+#if defined(RELAY_WIFI) || defined(TELEMETRY_VIA_WIFI)
+    #include "wifi_credentials.h"
+#endif
+#if defined(RELAY_WIFI)
+    #include "relay.h"
+    static Relay relay;
+    static void relayTap(const uint8_t *d, size_t n) { relay.send(d, n); }
+#endif
+#if defined(TELEMETRY_VIA_WIFI)
+    #include "wifi_source.h"
+    static WifiSource wifiSource;
+#endif
+
 // ---- UART to the ground LoRa radio (the board's P1 header) --------------
 static constexpr int LORA_RX_PIN = 20; // ESP32 RX <- radio TX
 static constexpr int LORA_TX_PIN = 21; // ESP32 TX -> radio RX
@@ -91,7 +108,15 @@ void setup() {
     altitude.begin(screens[ALTITUDE], altitudeConfig());
 
     inputBegin();
+#if defined(TELEMETRY_VIA_WIFI)
+    wifiSource.begin(TELEMETRY_WIFI_SSID, TELEMETRY_WIFI_PASSWORD, TELEMETRY_WIFI_UDP_PORT);
+#else
     mavlink.begin(Serial1, LORA_BAUD, LORA_RX_PIN, LORA_TX_PIN);
+  #if defined(RELAY_WIFI)
+    relay.begin(TELEMETRY_WIFI_SSID, TELEMETRY_WIFI_PASSWORD, TELEMETRY_WIFI_UDP_PORT);
+    mavlink.setTap(relayTap);
+  #endif
+#endif
 
     prefs.begin("instrument", false);
     uint8_t saved = prefs.getUChar("page", HORIZON);
@@ -101,7 +126,14 @@ void setup() {
 }
 
 void loop() {
+#if defined(TELEMETRY_VIA_WIFI)
+    wifiSource.poll(mavlink);
+#else
     mavlink.poll();
+  #if defined(RELAY_WIFI)
+    relay.poll();
+  #endif
+#endif
 
     if (inputNextPressed()) {
         showInstrument((current + 1) % INSTRUMENT_COUNT);
