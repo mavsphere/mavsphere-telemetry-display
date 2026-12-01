@@ -1,0 +1,46 @@
+#pragma once
+#include <Arduino.h>
+
+// Live telemetry snapshot, updated as MAVLink packets arrive.
+// Mirrors the fields mavsphere-mav-agent already tracks (see
+// pkg/mavlink/mavlink.go: Attitude, GroundSpeed, GPS.Alt) so this
+// instrument reads consistently with the rest of MavSphere.
+struct TelemetrySnapshot {
+    float rollDeg   = 0;
+    float pitchDeg  = 0;
+    float airspeedMps  = 0;   // VFR_HUD.airspeed
+    float groundspeedMps = 0; // VFR_HUD.groundspeed
+    float altMslM   = 0;      // GLOBAL_POSITION_INT.alt (mm -> m)
+    float altRelM   = 0;      // GLOBAL_POSITION_INT.relative_alt (mm -> m) — height above home/arm point
+    float climbMps  = 0;      // VFR_HUD.climb
+
+    uint32_t lastAttitudeMs = 0;
+    uint32_t lastVfrHudMs   = 0;
+    uint32_t lastPosMs      = 0;
+
+    bool heartbeatSeen = false;
+    uint32_t lastHeartbeatMs = 0;
+};
+
+class MavlinkLink {
+public:
+    // uartPort: the HardwareSerial instance wired to the ground LoRa radio's
+    // UART pins (NOT the USB/CP2102 side — wire GPIO-to-GPIO direct to the
+    // radio's JST-GH UART pins). baud must match the radio's configured
+    // UART baud rate (module default 57600) AND the FC's SERIALx_BAUD param.
+    void begin(HardwareSerial &uartPort, uint32_t baud);
+
+    // Call every loop() iteration. Non-blocking — drains whatever bytes
+    // are waiting and updates `data` as complete MAVLink messages parse.
+    void poll();
+
+    const TelemetrySnapshot &data() const { return snapshot_; }
+
+    // True if we've heard *any* MAVLink packet recently. Use this to grey
+    // out / flag the display rather than showing stale numbers as if live.
+    bool isLinkAlive(uint32_t staleAfterMs = 2000) const;
+
+private:
+    HardwareSerial *uart_ = nullptr;
+    TelemetrySnapshot snapshot_;
+};

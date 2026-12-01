@@ -1,0 +1,26 @@
+#pragma once
+#include <lvgl.h>
+#include "mavlink_link.h"
+
+class HorizonUI {
+public:
+    // Call once after lv_init() / display driver registration.
+    void begin();
+
+    // Call whenever you have a fresh telemetry snapshot to render.
+    // Cheap enough to call every loop iteration if you prefer — it only
+    // redraws the canvas, no allocation.
+    void update(const TelemetrySnapshot &data, bool linkAlive);
+
+private:
+    lv_obj_t *canvas_ = nullptr;
+    lv_obj_t *lblAirspeed_ = nullptr;
+    lv_obj_t *lblAlt_ = nullptr;
+    lv_obj_t *lblLinkWarn_ = nullptr;
+
+    // Canvas pixel buffer (RGB565, 240x240) — lives for the program's
+    // lifetime, not on the stack.
+    static lv_color_t canvasBuf_[240 * 240];
+
+    void drawHorizon(float rollDeg, float pitchDeg);
+};
