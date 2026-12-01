@@ -5,7 +5,7 @@
 class HorizonUI {
 public:
     // Call once after lv_init() / display driver registration.
-    void begin();
+    void begin(lv_obj_t *parent);
 
     // Call whenever you have a fresh telemetry snapshot to render.
     // Cheap enough to call every loop iteration if you prefer — it only

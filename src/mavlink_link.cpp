@@ -8,11 +8,21 @@
 // miserable thing to debug on hardware.
 #include <common/mavlink.h>
 
-void MavlinkLink::begin(HardwareSerial &uartPort, uint32_t baud) {
+void MavlinkLink::begin(HardwareSerial &uartPort, uint32_t baud, int rxPin, int txPin) {
     uart_ = &uartPort;
     // 8N1 matches the radio's default UART framing. If you've changed the
     // radio's config away from default, update this to match.
-    uart_->begin(baud, SERIAL_8N1);
+    uart_->setRxBufferSize(1024); // rides out a slow redraw; must precede begin()
+    uart_->begin(baud, SERIAL_8N1, rxPin, txPin);
+}
+
+const TelemetrySnapshot &MavlinkLink::data(uint32_t staleAfterMs) {
+    uint32_t now = millis();
+    auto fresh = [&](uint32_t last) { return last != 0 && now - last < staleAfterMs; };
+    snapshot_.attitudeOk = fresh(snapshot_.lastAttitudeMs);
+    snapshot_.vfrHudOk   = fresh(snapshot_.lastVfrHudMs);
+    snapshot_.positionOk = fresh(snapshot_.lastPosMs);
+    return snapshot_;
 }
 
 bool MavlinkLink::isLinkAlive(uint32_t staleAfterMs) const {
@@ -30,6 +40,10 @@ void MavlinkLink::poll() {
         uint8_t c = (uint8_t)uart_->read();
 
         if (mavlink_parse_char(MAVLINK_COMM_0, c, &msg, &status)) {
+            // Ignore anything not from the flight controller (GCS, radio,
+            // gimbal...), so their heartbeats can't make a dead link look alive.
+            if (msg.compid != MAV_COMP_ID_AUTOPILOT1) continue;
+
             uint32_t now = millis();
 
             switch (msg.msgid) {

@@ -1,5 +1,6 @@
 #include "horizon_ui.h"
 #include <math.h>
+#include <stdio.h>
 
 lv_color_t HorizonUI::canvasBuf_[240 * 240];
 
@@ -13,14 +14,10 @@ lv_color_t HorizonUI::canvasBuf_[240 * 240];
 // range if you fly more aggressively.
 static constexpr float PITCH_PX_PER_DEG = 4.0f;
 
-// Flip this if the horizon rotates the WRONG WAY relative to roll when
-// you bench-test by hand-tilting the airframe. Standard ADI convention:
-// roll the aircraft right (right wing down) -> horizon appears to
-// rotate LEFT relative to the fixed aircraft symbol. Verify this on the
-// bench before trusting it in the air — sign conventions for roll are a
-// common source of "backwards" instruments and this is not something
-// I can confirm without your actual hardware in front of me.
-static constexpr float ROLL_SIGN = 1.0f;
+// A right bank must tilt the horizon anticlockwise (right-hand end up).
+// Still bench-test by hand-tilting the airframe before flying: if the FC or
+// its mounting reports roll the other way, set this to 1.
+static constexpr float ROLL_SIGN = -1.0f;
 
 static inline uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
     return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
@@ -32,27 +29,27 @@ static const uint16_t COLOR_LINE   = rgb565(0xFF, 0xFF, 0xFF);  // horizon line
 static const uint16_t COLOR_BEZEL  = rgb565(0x00, 0x00, 0x00);  // outside disc
 static const uint16_t COLOR_MARKER = rgb565(0xFF, 0xD5, 0x00);  // fixed aircraft symbol
 
-void HorizonUI::begin() {
-    canvas_ = lv_canvas_create(lv_scr_act());
+void HorizonUI::begin(lv_obj_t *parent) {
+    canvas_ = lv_canvas_create(parent);
     lv_canvas_set_buffer(canvas_, canvasBuf_, 240, 240, LV_IMG_CF_TRUE_COLOR);
     lv_obj_center(canvas_);
 
     // Airspeed readout, left side.
-    lblAirspeed_ = lv_label_create(lv_scr_act());
+    lblAirspeed_ = lv_label_create(parent);
     lv_obj_set_style_text_font(lblAirspeed_, &lv_font_montserrat_28, 0);
     lv_obj_set_style_text_color(lblAirspeed_, lv_color_white(), 0);
     lv_label_set_text(lblAirspeed_, "-- m/s");
     lv_obj_align(lblAirspeed_, LV_ALIGN_LEFT_MID, 14, 0);
 
     // Altitude readout, right side.
-    lblAlt_ = lv_label_create(lv_scr_act());
+    lblAlt_ = lv_label_create(parent);
     lv_obj_set_style_text_font(lblAlt_, &lv_font_montserrat_28, 0);
     lv_obj_set_style_text_color(lblAlt_, lv_color_white(), 0);
     lv_label_set_text(lblAlt_, "-- m");
     lv_obj_align(lblAlt_, LV_ALIGN_RIGHT_MID, -14, 0);
 
     // "No link" warning, hidden until we detect stale/no telemetry.
-    lblLinkWarn_ = lv_label_create(lv_scr_act());
+    lblLinkWarn_ = lv_label_create(parent);
     lv_obj_set_style_text_font(lblLinkWarn_, &lv_font_montserrat_20, 0);
     lv_obj_set_style_text_color(lblLinkWarn_, lv_palette_main(LV_PALETTE_RED), 0);
     lv_label_set_text(lblLinkWarn_, "NO LINK");
@@ -113,21 +110,28 @@ void HorizonUI::drawHorizon(float rollDeg, float pitchDeg) {
 }
 
 void HorizonUI::update(const TelemetrySnapshot &data, bool linkAlive) {
-    drawHorizon(data.rollDeg, data.pitchDeg);
+    bool attitudeOk = linkAlive && data.attitudeOk;
+
+    // With no attitude data, draw level and say so, never a frozen bank angle.
+    drawHorizon(attitudeOk ? data.rollDeg : 0.0f, attitudeOk ? data.pitchDeg : 0.0f);
 
     char buf[24];
-    snprintf(buf, sizeof(buf), "%.0f m/s", data.airspeedMps);
+    if (linkAlive && data.vfrHudOk) snprintf(buf, sizeof(buf), "%.0f m/s", data.airspeedMps);
+    else                            snprintf(buf, sizeof(buf), "--");
     lv_label_set_text(lblAirspeed_, buf);
+    lv_obj_align(lblAirspeed_, LV_ALIGN_LEFT_MID, 14, -22);
 
-    // relative_alt (height above arm point) is usually more useful to
-    // glance at while flying than raw AMSL — swap to altMslM if you'd
-    // rather see mean-sea-level altitude.
-    snprintf(buf, sizeof(buf), "%.0f m", data.altRelM);
+    // Height above the arm point.
+    if (linkAlive && data.positionOk) snprintf(buf, sizeof(buf), "%.0f m", data.altRelM);
+    else                              snprintf(buf, sizeof(buf), "--");
     lv_label_set_text(lblAlt_, buf);
+    lv_obj_align(lblAlt_, LV_ALIGN_RIGHT_MID, -14, -22);
 
-    if (linkAlive) {
+    if (attitudeOk) {
         lv_obj_add_flag(lblLinkWarn_, LV_OBJ_FLAG_HIDDEN);
     } else {
+        lv_label_set_text(lblLinkWarn_, linkAlive ? "NO ATTITUDE" : "NO LINK");
+        lv_obj_align(lblLinkWarn_, LV_ALIGN_TOP_MID, 0, 18);
         lv_obj_clear_flag(lblLinkWarn_, LV_OBJ_FLAG_HIDDEN);
     }
 }

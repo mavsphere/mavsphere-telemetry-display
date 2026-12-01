@@ -1,77 +1,51 @@
-# ESP32-C3 Round Instrument Cluster
+# ESP32-C3 round flight instrument
 
-One firmware source tree covering a set of round 1.28" 240x240 ESP32-C3
-LVGL displays — an artificial horizon plus separate airspeed / ground
-speed / altitude dials — all fed by the same LR868-F ground radio telemetry
-link. Which instrument a given board runs is chosen at **build time**, not
-at runtime: flash each physical board with its own PlatformIO environment.
+One firmware for the ESP32-2424S012 (ESP32-C3, 1.28" 240x240 GC9A01). It shows
+an artificial horizon, airspeed, ground speed or altitude from MAVLink received
+over an LR868-F telemetry radio.
+
+**Tap the screen** (touch version) **or press BOOT** to change instrument. The
+choice is saved, so each unit restarts on its own instrument. Don't hold BOOT
+while powering up: that enters download mode.
 
 ## Building
 
 ```
-pio run -e horizon         # artificial horizon board
-pio run -e airspeed        # airspeed dial board
-pio run -e groundspeed     # ground speed dial board
-pio run -e altitude        # altitude dial board
+pio run                 # build
+pio run -t upload       # flash over USB-C
+pio device monitor      # debug output
 ```
 
-Then `pio run -e <name> -t upload` to flash that board specifically.
+## Radio connection (P1 header, 1.0 mm JST-SH)
 
-## What's here
+| Board | Radio |
+|---|---|
+| GPIO20 (RX) | TX |
+| GPIO21 (TX) | RX |
+| GND | GND |
 
-- `platformio.ini` — one shared `[env]` base (LVGL, TFT_eSPI/GC9A01, the
-  official MAVLink v2 C headers from `github.com/mavlink/c_library_v2`),
-  extended by four `[env:*]` sections that each just add one
-  `INSTRUMENT_*` build flag.
-- `src/mavlink_link.h/.cpp` — **shared by every instrument.** Reads the
-  UART from the LoRa radio, parses MAVLink using the official
-  `mavlink_parse_char()` state machine, keeps a live telemetry snapshot.
-  Field selection (`ATTITUDE`, `VFR_HUD`, `GLOBAL_POSITION_INT`) mirrors
-  what `mavsphere-mav-agent` already pulls, so every board reads
-  consistently with the rest of MavSphere.
-- `src/horizon_ui.h/.cpp` — used only by the `horizon` build. Custom LVGL
-  canvas doing a per-pixel sky/ground render, since a rotating background
-  doesn't fit LVGL's needle-based widgets.
-- `src/gauge_ui.h/.cpp` — used by the `airspeed`/`groundspeed`/`altitude`
-  builds. One generic single-needle instrument built on LVGL's built-in
-  `lv_meter` widget — the actual "don't reinvent the wheel" piece, since
-  `lv_meter` already handles needle rotation, scale ticks, and arcs
-  natively.
-- `src/instrument_configs.h` — the only per-instrument-specific code: a
-  `GaugeConfig` (title, unit, min/max range, tick spacing) and a small
-  value-getter function per gauge, pulling the right field out of the
-  shared telemetry snapshot. **Ranges here are placeholders** — tune to
-  RoadRunner's real stall/cruise speeds and realistic altitude ceiling
-  once you've flown it and know actual numbers.
-- `src/main.cpp` — shared entry point. Which `#include`/object gets
-  compiled in is selected by the `INSTRUMENT_*` macro set per PlatformIO
-  environment.
+P1 also has 3V3. Check the radio's supply voltage and current before powering
+it from the board.
 
-## Things I could NOT verify and you should, before flashing
+On the flight controller, set the stream rates for the radio's port so that
+ATTITUDE (Extra1), VFR_HUD (Extra2) and GLOBAL_POSITION_INT (Position) are
+sent. Nothing here requests them.
 
-I don't have your actual board or radio in front of me, so the following
-are informed assumptions, not confirmed facts:
+## Code
 
-1. **Display driver chip.** Assumed GC9A01 (the most common controller for
-   this class of round display). Check the listing or the flex cable
-   printing on your actual panel — if it's different, change the
-   `*_DRIVER=1` line in `platformio.ini`.
-2. **All GPIO pin numbers** in `platformio.ini` (TFT pins) and
-   `main.cpp` (`LORA_RX_PIN`/`LORA_TX_PIN`) are placeholders. ESP32-C3
-   boards vary in what they break out, and several pins (commonly
-   GPIO2/8/9) are strapping pins that shouldn't be reused. Confirm your
-   board's actual pinout before wiring or flashing.
-3. **Roll rotation direction.** The horizon should rotate opposite the
-   aircraft's bank direction (standard ADI convention). `ROLL_SIGN` in
-   `horizon_ui.cpp` may need flipping — bench-test by hand-tilting the
-   airframe and watching the display before trusting it in the air.
-4. **This hasn't been compiled.** I don't have network access to
-   PlatformIO's package index in this environment, so I couldn't do a test
-   build. Run `pio run` yourself as the first step and expect to fix any
-   library-version snags (LVGL/TFT_eSPI APIs shift slightly between
-   versions).
+- `src/main.cpp` - screens, switching, saved choice
+- `src/input.*` - touch and BOOT button
+- `src/mavlink_link.*` - MAVLink parsing and stale-data detection
+- `src/horizon_ui.*`, `src/gauge_ui.*` - drawing
+- `src/instrument_configs.h` - dial ranges (placeholders: tune to your aircraft)
 
-## Wiring & power — answering your question directly
+## Not yet verified on hardware
+
+- Pin numbers come from published pinouts for this board, not from your unit.
+- If red and blue are swapped, add `-D TFT_RGB_ORDER=TFT_BGR` (or `TFT_RGB`).
+- Bench-test roll and pitch direction by tilting the airframe.
+
+## Wiring & power
 
 **Yes, one supply can power both the display board and the ground radio
 module** — most of these boards accept 5V in (via USB or a VIN pin) and
@@ -106,20 +80,9 @@ This is generally fine electrically for short wire runs at these baud
 rates; if you see garbled data on a longer run, that's the point to add a
 simple buffer/repeater chip, but try direct parallel wiring first.
 
-## First bring-up steps
+## First bring-up
 
-1. Confirm pinout/driver assumptions above.
-2. `pio run -e horizon` (or whichever board you're starting with) to
-   build, fix any dependency version issues.
-3. Flash with LoRa radio *disconnected* first — confirm the display comes
-   up, horizon board shows level with "NO LINK" visible, gauge boards
-   show their needle at rest with "NO LINK" in the center.
-4. Connect the LoRa UART, power the FC/air-side radio, confirm "NO LINK"
-   clears and numbers/needles start moving on all boards together.
-5. Bench-test the horizon's roll direction by hand-tilting the airframe
-   before flying.
-6. Once you've got real flight numbers, revisit the placeholder ranges in
-   `instrument_configs.h` and tighten them to RoadRunner's actual
-   envelope — a dial that only ever uses the bottom third of its range
-   isn't as easy to read at a glance as one properly scaled to your
-   aircraft.
+1. Flash with the radio disconnected: the instrument shows "NO LINK".
+2. Tap or press BOOT through all four, power-cycle, check the choice is kept.
+3. Connect the radio and power the air side: "NO LINK" clears and values move.
+4. Tilt the airframe and check the horizon before flying.

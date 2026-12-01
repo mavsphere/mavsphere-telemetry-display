@@ -10,19 +10,23 @@ struct GaugeConfig {
     const char *unit;    // shown next to the numeric readout, e.g. "m/s"
     float minVal;
     float maxVal;
-    int majorTickStep;   // labeled tick every N units, e.g. 20
-    int minorTicksTotal; // total tick count around the full scale
+    int tickStep;        // units between ticks
+    int majorEvery;      // every Nth tick is labelled
 
     // Pulls the value this gauge displays out of a telemetry snapshot.
     // Keeps GaugeUI itself generic — swap this function pointer per
     // instrument rather than writing three near-identical classes.
     using ValueGetter = float (*)(const TelemetrySnapshot &);
     ValueGetter getValue;
+
+    // Says whether that value is currently arriving.
+    using ValidGetter = bool (*)(const TelemetrySnapshot &);
+    ValidGetter isValid;
 };
 
 class GaugeUI {
 public:
-    void begin(const GaugeConfig &cfg);
+    void begin(lv_obj_t *parent, const GaugeConfig &cfg);
     void update(const TelemetrySnapshot &data, bool linkAlive);
 
 private:

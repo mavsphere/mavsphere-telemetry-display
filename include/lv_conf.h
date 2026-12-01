@@ -9,7 +9,7 @@
 #define LV_COLOR_16_SWAP 0
 
 #define LV_MEM_CUSTOM 0
-#define LV_MEM_SIZE (32U * 1024U)   /* internal LVGL heap, not the framebuffer */
+#define LV_MEM_SIZE (48U * 1024U)   /* internal LVGL heap, not the framebuffer */
 
 #define LV_DISP_DEF_REFR_PERIOD 30  /* ms — ~33 fps LVGL refresh, plenty for gauges */
 #define LV_INDEV_DEF_READ_PERIOD 30
@@ -27,8 +27,6 @@
 
 #define LV_USE_LABEL 1
 #define LV_USE_CANVAS 1
-#define LV_USE_ARC 0
-#define LV_USE_BAR 0
 #define LV_USE_LINE 1
 #define LV_USE_METER 1  /* used by the airspeed/groundspeed/altitude gauges */
 

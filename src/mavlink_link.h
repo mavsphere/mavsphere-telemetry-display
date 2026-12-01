@@ -18,6 +18,12 @@ struct TelemetrySnapshot {
     uint32_t lastVfrHudMs   = 0;
     uint32_t lastPosMs      = 0;
 
+    // False until that message has arrived, and again once it stops arriving.
+    // Set by MavlinkLink::data().
+    bool attitudeOk = false;
+    bool vfrHudOk   = false;
+    bool positionOk = false;
+
     bool heartbeatSeen = false;
     uint32_t lastHeartbeatMs = 0;
 };
@@ -28,15 +34,15 @@ public:
     // UART pins (NOT the USB/CP2102 side — wire GPIO-to-GPIO direct to the
     // radio's JST-GH UART pins). baud must match the radio's configured
     // UART baud rate (module default 57600) AND the FC's SERIALx_BAUD param.
-    void begin(HardwareSerial &uartPort, uint32_t baud);
+    void begin(HardwareSerial &uartPort, uint32_t baud, int rxPin, int txPin);
 
     // Call every loop() iteration. Non-blocking — drains whatever bytes
     // are waiting and updates `data` as complete MAVLink messages parse.
     void poll();
 
-    const TelemetrySnapshot &data() const { return snapshot_; }
+    const TelemetrySnapshot &data(uint32_t staleAfterMs = 2000);
 
-    // True if we've heard *any* MAVLink packet recently. Use this to grey
+    // True if we've heard the autopilot's heartbeat recently. Use this to grey
     // out / flag the display rather than showing stale numbers as if live.
     bool isLinkAlive(uint32_t staleAfterMs = 2000) const;
 
