@@ -5,15 +5,68 @@ LilyGo T-Display (ESP32, 240x135). It shows
 an artificial horizon, airspeed, ground speed or altitude from MAVLink received
 over an LR868-F telemetry radio.
 
-**Tap the screen** (touch version) **or press BOOT** to change instrument. On the
-T-Display, press either side button. The
-choice is saved, so each unit restarts on its own instrument. Don't hold BOOT
+## Controls
+
+| Press | In normal use | In the settings menu |
+|---|---|---|
+| Short (tap / button) | Next page | Change the value |
+| Hold 1.5 s | Reset the recorded maximums | Next item (round board) |
+| Hold 3 s | Open the settings menu | Save and exit (round board) |
+
+Pages, in order: artificial horizon, airspeed, ground speed, altitude, status.
+The choice is saved, so each unit restarts on its own page. Don't hold BOOT
 while powering up: that enters download mode.
 
-**Hold for 1.5 seconds** to reset the recorded maximums. Airspeed, ground speed
-and altitude each show their highest value since power-up (or the last reset)
-as `MAX` text and an amber mark on the dial. A glitch, or blowing into the
-pitot tube, will record a false maximum, so reset after pre-flight checks.
+**T-Display** has two buttons. Either one steps through the pages. In the
+menu, **A** (left, GPIO0) changes the value (hold: change it back) and **B**
+(right, GPIO35) goes to the next item (hold: save and exit). Open the menu by
+holding **B** for 3 seconds.
+
+The menu has: speed units (m/s, mph, km/h, knots), altitude units (m, ft),
+overspeed alert, altitude alert, low-battery alert, LED strip brightness,
+screen brightness, reset max values, Wi-Fi and system info (access point name
+and password, address, firmware, link status), and save and exit. Settings
+are kept through power cycles.
+
+Airspeed, ground speed and altitude each show their highest value since
+power-up (or the last reset) as `MAX` text and an amber mark on the dial. A
+glitch, or blowing into the pitot tube, will record a false maximum, so reset
+after pre-flight checks.
+
+## Alerts and the LED strip
+
+Set an overspeed speed, an altitude ceiling (above the arm point) or a
+low-battery percentage in the menu (Off by default). When one trips, its number
+turns red and the LED strip flashes:
+
+| Alert | LED strip |
+|---|---|
+| Overspeed (airspeed) | all red, fast flash |
+| Altitude above ceiling | all magenta |
+| Battery below threshold | all yellow, slow flash |
+| Link lost (only after it was up) | amber, alternating halves |
+
+The T-Display builds drive a WS2812 / NeoPixel strip of 8 LEDs on GPIO27
+(change `LED_PIN` and `LED_COUNT` in `platformio.ini`). 8 LEDs at full white
+draw about 0.5 A, so the brightest level is for daylight. Alerts need the data
+to arrive: battery needs the flight controller's `SRx_EXT_STAT` stream.
+
+## Status page
+
+Shows flight mode and armed state, battery volts and percent, GPS fix and
+satellites, radio signal (from the radio's own link-quality message), climb
+rate, distance and bearing to home, and time since arming. Home is where the
+aircraft armed. Battery and GPS come from the SYS_STATUS and GPS_RAW_INT
+messages, so set `SRx_EXT_STAT` on the radio's port. Radio signal shows `--` if
+your radio doesn't send RADIO_STATUS.
+
+## Web page (relay builds)
+
+`instrument_relay` and `tdisplay_relay` also serve a web page at
+`http://192.168.4.1/` on their own Wi-Fi network: live horizon, dials, status
+and a settings form, in any browser. It runs in its own task so a slow browser
+can't hold up the display or the radio. Anyone on the network can change
+settings, so keep the Wi-Fi password private.
 
 ## Displays
 
@@ -24,7 +77,7 @@ pitot tube, will record a false maximum, so reset after pre-flight checks.
 
 T-Display: assumes the original ESP32 T-Display (ST7789 135x240, buttons on
 GPIO0 and GPIO35). The T-Display S3 needs different settings. The radio goes on
-GPIO25 (RX, from radio TX) and GPIO26 (TX, to radio RX). If the picture is
+GPIO25 (RX, from radio TX) and GPIO26 (TX, to radio RX), leaving GPIO27 for the LED strip. If the picture is
 upside down, set `DISPLAY_ROTATION` to 3 in `src/display_config.h`.
 
 ## Building
@@ -48,7 +101,8 @@ it from the board.
 
 On the flight controller, set the stream rates for the radio's port so that
 ATTITUDE (Extra1), VFR_HUD (Extra2) and GLOBAL_POSITION_INT (Position) are
-sent. Nothing here requests them.
+sent. For the status page and battery alert also set Ext Stat
+(SYS_STATUS, GPS_RAW_INT). Nothing here requests them.
 
 ## Sharing telemetry over Wi-Fi
 
@@ -70,7 +124,12 @@ that the relay unit keeps drawing smoothly, and test the Wi-Fi range.
 
 ## Code
 
-- `src/main.cpp` - screens, switching, saved choice
+- `src/main.cpp` - screens, switching, menu, saved choice
+- `src/settings.*`, `src/config_ui.*` - saved settings, units, on-device menu
+- `src/alerts.*`, `src/leds.*`, `src/backlight.*` - alert logic, LED strip, screen brightness
+- `src/status_ui.*`, `src/modes.*` - status page, flight mode names
+- `src/webui.*`, `src/state_json.*`, `src/web_page.h` - web page on the relay unit
+- `tools/telemetry_sim.py` - fake telemetry over UDP for the Wi-Fi builds
 - `src/relay.*`, `src/wifi_source.*`, `src/gateway_main.cpp` - Wi-Fi relay, receiver and screenless gateway
 - `src/display_config.h` - screen size for each display
 - `src/input.*` - touch and buttons: tap or press, and hold
@@ -83,6 +142,8 @@ that the relay unit keeps drawing smoothly, and test the Wi-Fi range.
 - Pin numbers come from published pinouts for this board, not from your unit.
 - If red and blue are swapped, add `-D TFT_RGB_ORDER=TFT_BGR` (or `TFT_RGB`).
 - Bench-test roll and pitch direction by tilting the airframe.
+- The settings menu, LED strip, status page and web page were tested on a host build, not yet on hardware.
+- Dial ranges (e.g. 0-80 mph) are fixed per unit; edit `src/settings.h` to change them.
 
 ## Wiring & power
 
@@ -122,6 +183,6 @@ simple buffer/repeater chip, but try direct parallel wiring first.
 ## First bring-up
 
 1. Flash with the radio disconnected: the instrument shows "NO LINK".
-2. Tap or press BOOT through all four, power-cycle, check the choice is kept.
+2. Tap or press BOOT through all five pages, power-cycle, check the choice is kept.
 3. Connect the radio and power the air side: "NO LINK" clears and values move.
 4. Tilt the airframe and check the horizon before flying.

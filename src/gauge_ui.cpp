@@ -14,6 +14,8 @@ static lv_color_t amber() { return lv_palette_main(LV_PALETTE_AMBER); }
 //   240x135:       a smaller dial on the left, big number and max on the right
 void GaugeUI::begin(lv_obj_t *parent, const GaugeConfig &cfg) {
     cfg_ = cfg;
+    parent_ = parent;
+    lblUnit_ = nullptr;
     const int dial = SCREEN_ROUND ? 232 : 127;
 
     meter_ = lv_meter_create(parent);
@@ -88,9 +90,14 @@ void GaugeUI::begin(lv_obj_t *parent, const GaugeConfig &cfg) {
     }
 }
 
-void GaugeUI::update(const TelemetrySnapshot &data, bool linkAlive) {
+void GaugeUI::rebuild(const GaugeConfig &cfg) {
+    lv_obj_clean(parent_); // removes the old meter and labels
+    begin(parent_, cfg);
+}
+
+void GaugeUI::update(const TelemetrySnapshot &data, bool linkAlive, bool alert) {
     bool valid = linkAlive && cfg_.isValid(data);
-    float value = valid ? cfg_.getValue(data) : cfg_.minVal;
+    float value = valid ? cfg_.getValue(data) * cfg_.scale : cfg_.minVal;
 
     // Clamp for the needle so an out-of-range or bad-packet value doesn't
     // slam the needle to a nonsensical position off the dial.
@@ -108,9 +115,10 @@ void GaugeUI::update(const TelemetrySnapshot &data, bool linkAlive) {
         else       snprintf(buf, sizeof(buf), "--");
     }
     lv_label_set_text(lblValue_, buf);
+    lv_obj_set_style_text_color(lblValue_, alert ? lv_palette_main(LV_PALETTE_RED) : lv_color_white(), 0);
 
     // Max: kept even when the link drops. A short amber mark on the scale.
-    float mx = cfg_.getMax(data);
+    float mx = cfg_.getMax(data) * cfg_.scale;
     if (isnan(mx)) {
         lv_meter_set_indicator_start_value(meter_, maxMark_, (int32_t)cfg_.minVal);
         lv_meter_set_indicator_end_value(meter_, maxMark_, (int32_t)cfg_.minVal);

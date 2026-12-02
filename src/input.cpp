@@ -12,13 +12,15 @@
   static constexpr int BUTTON_COUNT = 1;
 #else
   // T-Display: its two side buttons (GPIO35 has an external pull-up).
-  static constexpr int BUTTON_PINS[] = {0, 35};
+  // Logical button 0 is GPIO35 ("B"), logical button 1 is GPIO0 ("A").
+  static constexpr int BUTTON_PINS[] = {35, 0};
   static constexpr int BUTTON_COUNT = 2;
 #endif
 
 static constexpr uint32_t POLL_MS = 20;
 static constexpr uint32_t RELEASE_MS = 80;  // must be up this long to count as released
 static constexpr uint32_t HOLD_MS = 1500;
+static constexpr uint32_t VHOLD_MS = 3000;
 
 #if !defined(DISPLAY_TDISPLAY)
 static void touchWrite(uint8_t reg, uint8_t value) {
@@ -55,37 +57,47 @@ void inputBegin() {
 #endif
 }
 
-static bool anyDown() {
-    for (int i = 0; i < BUTTON_COUNT; i++) {
-        if (digitalRead(BUTTON_PINS[i]) == LOW) return true;
-    }
+static bool buttonDown(int index) {
+    bool down = digitalRead(BUTTON_PINS[index]) == LOW;
 #if !defined(DISPLAY_TDISPLAY)
-    if (touched()) return true;
+    if (index == 0 && !down) down = touched();
 #endif
-    return false;
+    return down;
 }
 
 InputEvent inputPoll() {
-    static uint32_t lastPoll = 0, downSince = 0, lastDown = 0;
-    static bool held = false, holdHandled = false;
+    static uint32_t lastPoll = 0;
+    static uint32_t downSince[BUTTON_COUNT] = {};
+    static uint32_t lastDown[BUTTON_COUNT] = {};
+    static bool held[BUTTON_COUNT] = {};
+    static bool vlongSent[BUTTON_COUNT] = {};
 
+    InputEvent ev;
     uint32_t now = millis();
-    if (now - lastPoll < POLL_MS) return InputEvent::NONE;
+    if (now - lastPoll < POLL_MS) return ev;
     lastPoll = now;
 
-    if (anyDown()) {
-        lastDown = now;
-        if (!held) {
-            held = true;
-            holdHandled = false;
-            downSince = now;
-        } else if (!holdHandled && now - downSince >= HOLD_MS) {
-            holdHandled = true;
-            return InputEvent::RESET_MAX;
+    for (int i = 0; i < BUTTON_COUNT; i++) {
+        if (buttonDown(i)) {
+            lastDown[i] = now;
+            if (!held[i]) {
+                held[i] = true;
+                vlongSent[i] = false;
+                downSince[i] = now;
+            } else if (!vlongSent[i] && now - downSince[i] >= VHOLD_MS) {
+                vlongSent[i] = true;
+                ev.type = PressType::VLONG;
+                ev.button = (uint8_t)i;
+                return ev;
+            }
+        } else if (held[i] && now - lastDown[i] >= RELEASE_MS) {
+            held[i] = false;
+            if (!vlongSent[i]) { // a hold that reached 3 s was already reported
+                ev.type = (lastDown[i] - downSince[i] >= HOLD_MS) ? PressType::LONG : PressType::SHORT;
+                ev.button = (uint8_t)i;
+                return ev;
+            }
         }
-    } else if (held && now - lastDown >= RELEASE_MS) {
-        held = false;
-        if (!holdHandled) return InputEvent::NEXT; // a short press, on release
     }
-    return InputEvent::NONE;
+    return ev;
 }

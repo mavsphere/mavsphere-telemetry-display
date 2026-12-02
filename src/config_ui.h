@@ -1,0 +1,46 @@
+#pragma once
+#include <lvgl.h>
+#include "input.h"
+#include "settings.h"
+
+// On-device settings menu. Hold the primary button for 3 s to open it.
+//
+//   Two buttons (T-Display):  A short = change value, A long = change back,
+//                             B short = next item, B long = save and exit.
+//   One button (round board): tap = change value, hold = next item,
+//                             hold 3 s = save and exit.
+// The last item, "Save & exit", also exits when you "change" it.
+
+constexpr uint8_t CONFIG_INFO_PAGES = 2;
+
+// Fills `buf` with the text of one info page (Wi-Fi details, system status).
+using InfoProvider = void (*)(uint8_t page, char *buf, size_t n);
+
+struct ConfigOutcome {
+    bool exit = false;      // leave the menu (settings should be saved)
+    bool resetMax = false;  // "Reset max values" was chosen
+    bool changed = false;   // a setting changed; apply it now
+};
+
+class ConfigUI {
+public:
+    void begin(lv_obj_t *parent, InfoProvider info);
+    // Show the menu from the first item.
+    void open(const Settings &s);
+    ConfigOutcome handle(const InputEvent &ev, Settings &s);
+    // Refresh live text (the info pages show changing values).
+    void tick(const Settings &s);
+
+private:
+    void render(const Settings &s);
+
+    lv_obj_t *lblTitle_ = nullptr;
+    lv_obj_t *lblName_ = nullptr;
+    lv_obj_t *lblValue_ = nullptr;
+    lv_obj_t *lblInfo_ = nullptr;
+    lv_obj_t *lblHint_ = nullptr;
+    InfoProvider info_ = nullptr;
+    uint8_t item_ = 0;
+    uint8_t infoPage_ = 0;
+    uint32_t doneUntilMs_ = 0;
+};

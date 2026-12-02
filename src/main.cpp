@@ -6,9 +6,20 @@
 #include "mavlink_link.h"
 #include "horizon_ui.h"
 #include "gauge_ui.h"
+#include "status_ui.h"
+#include "config_ui.h"
 #include "instrument_configs.h"
 #include "input.h"
 #include "display_config.h"
+#include "settings.h"
+#include "alerts.h"
+#include "leds.h"
+#include "backlight.h"
+#include "webui.h"
+
+#ifndef FW_VERSION
+#define FW_VERSION "1.1"
+#endif
 
 // ---- Telemetry source, chosen per build (see platformio.ini) ------------
 //   default           wired radio only
@@ -38,12 +49,19 @@ static constexpr int LORA_TX_PIN = 21; // P1 header: ESP32 TX -> radio RX
 static constexpr uint32_t LORA_BAUD = 57600; // must match radio + FC port baud
 
 // ---- Instruments, in the order a tap steps through them ----------------
-enum Instrument : uint8_t { HORIZON, AIRSPEED, GROUNDSPEED, ALTITUDE, INSTRUMENT_COUNT };
+enum Instrument : uint8_t { HORIZON, AIRSPEED, GROUNDSPEED, ALTITUDE, STATUS, INSTRUMENT_COUNT };
 
 static HorizonUI horizon;
 static GaugeUI airspeed, groundspeed, altitude;
+static StatusUI status;
+static ConfigUI config;
 static lv_obj_t *screens[INSTRUMENT_COUNT];
+static lv_obj_t *configScreen;
 static uint8_t current = HORIZON;
+
+static bool inConfig = false;
+static Settings settings, settingsAtOpen;
+static AlertState alerts;
 
 static Preferences prefs;
 static TFT_eSPI tft = TFT_eSPI();
@@ -71,30 +89,88 @@ static lv_obj_t *newScreen() {
 }
 
 // Only the instrument on screen is redrawn.
-static void updateCurrent() {
-    const TelemetrySnapshot &d = mavlink.data();
-    bool link = mavlink.isLinkAlive();
-
+static void updateCurrent(const TelemetrySnapshot &d, bool link) {
     switch (current) {
-        case HORIZON:     horizon.update(d, link);     break;
-        case AIRSPEED:    airspeed.update(d, link);    break;
-        case GROUNDSPEED: groundspeed.update(d, link); break;
-        case ALTITUDE:    altitude.update(d, link);    break;
+        case HORIZON:     horizon.update(d, link, settings, alerts);             break;
+        case AIRSPEED:    airspeed.update(d, link, alerts.overspeed);            break;
+        case GROUNDSPEED: groundspeed.update(d, link);                           break;
+        case ALTITUDE:    altitude.update(d, link, alerts.altitude);             break;
+        case STATUS:      status.update(d, link, settings);                      break;
     }
 }
 
 static void showInstrument(uint8_t index) {
     current = index;
-    updateCurrent(); // draw before loading, so old values never flash up
+    updateCurrent(mavlink.data(), mavlink.isLinkAlive()); // draw before loading, so old values never flash up
     lv_scr_load(screens[current]);
+}
+
+// The unit settings change the dials themselves, so they are rebuilt.
+static void rebuildGauges() {
+    airspeed.rebuild(airspeedConfig(settings));
+    groundspeed.rebuild(groundspeedConfig(settings));
+    altitude.rebuild(altitudeConfig(settings));
+}
+
+// Text for the "Wi-Fi & system info" pages of the settings menu.
+static void infoText(uint8_t page, char *buf, size_t n) {
+    if (page == 0) {
+#if defined(RELAY_WIFI)
+        snprintf(buf, n, "Wi-Fi access point\nName: %s\nPass: %s\nhttp://%s (%d joined)",
+                 TELEMETRY_WIFI_SSID, TELEMETRY_WIFI_PASSWORD,
+                 WiFi.softAPIP().toString().c_str(), (int)WiFi.softAPgetStationNum());
+#elif defined(TELEMETRY_VIA_WIFI)
+        if (WiFi.status() == WL_CONNECTED) {
+            snprintf(buf, n, "Wi-Fi receiver\nNetwork: %s\nIP %s\nSignal %d dBm", TELEMETRY_WIFI_SSID,
+                     WiFi.localIP().toString().c_str(), (int)WiFi.RSSI());
+        } else {
+            snprintf(buf, n, "Wi-Fi receiver\nNetwork: %s\nnot connected yet", TELEMETRY_WIFI_SSID);
+        }
+#else
+        snprintf(buf, n, "Wi-Fi off\nRadio wired to\nRX GPIO%d  TX GPIO%d\n%lu baud", LORA_RX_PIN, LORA_TX_PIN,
+                 (unsigned long)LORA_BAUD);
+#endif
+    } else {
+        uint32_t up = millis() / 1000;
+        snprintf(buf, n, "Firmware v%s\nBuilt %s\nUp %lu:%02lu:%02lu  heap %luK\nRadio link: %s", FW_VERSION, __DATE__,
+                 (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60), (unsigned long)(up % 60),
+                 (unsigned long)(ESP.getFreeHeap() / 1024), mavlink.isLinkAlive() ? "OK" : "none");
+    }
+}
+
+static void saveSettings() { settingsSave(prefs, settings); }
+
+// Brightness-type settings take effect straight away.
+static void applyLive() {
+    backlightSet(settings.screenLevel);
+    ledsSetLevel(settings.ledLevel);
+}
+
+static void openConfig() {
+    settingsAtOpen = settings;
+    config.open(settings);
+    lv_scr_load(configScreen);
+    inConfig = true;
+}
+
+static void closeConfig() {
+    inConfig = false;
+    saveSettings();
+    if (settings.speedUnit != settingsAtOpen.speedUnit || settings.altUnit != settingsAtOpen.altUnit) rebuildGauges();
+    showInstrument(current);
 }
 
 void setup() {
     Serial.begin(115200);
 
+    prefs.begin("instrument", false);
+    settingsLoad(prefs, settings);
+
     tft.init();
     tft.setRotation(DISPLAY_ROTATION);
     tft.fillScreen(TFT_BLACK);
+    backlightBegin(settings.screenLevel);
+    ledsBegin(settings.ledLevel);
 
     lv_init();
     lv_disp_draw_buf_init(&drawBuf, lvBuf1, nullptr, SCREEN_W * 30);
@@ -109,9 +185,12 @@ void setup() {
 
     for (int i = 0; i < INSTRUMENT_COUNT; i++) screens[i] = newScreen();
     horizon.begin(screens[HORIZON]);
-    airspeed.begin(screens[AIRSPEED], airspeedConfig());
-    groundspeed.begin(screens[GROUNDSPEED], groundspeedConfig());
-    altitude.begin(screens[ALTITUDE], altitudeConfig());
+    airspeed.begin(screens[AIRSPEED], airspeedConfig(settings));
+    groundspeed.begin(screens[GROUNDSPEED], groundspeedConfig(settings));
+    altitude.begin(screens[ALTITUDE], altitudeConfig(settings));
+    status.begin(screens[STATUS]);
+    configScreen = newScreen();
+    config.begin(configScreen, infoText);
 
     inputBegin();
 #if defined(TELEMETRY_VIA_WIFI)
@@ -121,10 +200,10 @@ void setup() {
   #if defined(RELAY_WIFI)
     relay.begin(TELEMETRY_WIFI_SSID, TELEMETRY_WIFI_PASSWORD, TELEMETRY_WIFI_UDP_PORT);
     mavlink.setTap(relayTap);
+    webBegin();
   #endif
 #endif
 
-    prefs.begin("instrument", false);
     uint8_t saved = prefs.getUChar("page", HORIZON);
     showInstrument(saved < INSTRUMENT_COUNT ? saved : HORIZON);
 
@@ -141,26 +220,52 @@ void loop() {
   #endif
 #endif
 
-    switch (inputPoll()) {
-        case InputEvent::NEXT:
+    InputEvent ev = inputPoll();
+    if (ev.type != PressType::NONE) {
+        if (inConfig) {
+            uint8_t prevLed = settings.ledLevel;
+            ConfigOutcome out = config.handle(ev, settings);
+            if (out.changed) {
+                applyLive();
+                if (settings.ledLevel != prevLed) ledsPreview(800); // show the new brightness
+            }
+            if (out.resetMax) mavlink.resetMax();
+            if (out.exit) closeConfig();
+        } else if (ev.type == PressType::SHORT) {
             showInstrument((current + 1) % INSTRUMENT_COUNT);
             prefs.putUChar("page", current);
-            break;
-        case InputEvent::RESET_MAX:
+        } else if (ev.type == PressType::LONG) {
             mavlink.resetMax();
-            updateCurrent();
-            break;
-        default:
-            break;
+            updateCurrent(mavlink.data(), mavlink.isLinkAlive());
+        } else if (ev.type == PressType::VLONG && ev.button == 0) {
+            openConfig();
+        }
     }
+
+    // Changes made from the web page.
+    Settings fromWeb = settings;
+    if (webTakeSettings(fromWeb)) {
+        bool units = fromWeb.speedUnit != settings.speedUnit || fromWeb.altUnit != settings.altUnit;
+        settings = fromWeb;
+        applyLive();
+        saveSettings();
+        if (units) rebuildGauges();
+    }
+    if (webTakeResetMax()) mavlink.resetMax();
 
     static uint32_t lastUiUpdate = 0;
     uint32_t now = millis();
     if (now - lastUiUpdate >= 100) { // ~10 Hz is plenty for a glance instrument
         lastUiUpdate = now;
-        updateCurrent();
+        const TelemetrySnapshot &d = mavlink.data();
+        bool link = mavlink.isLinkAlive();
+        alertsUpdate(alerts, d, link, settings);
+        if (inConfig) config.tick(settings);
+        else          updateCurrent(d, link);
+        webPublish(d, link, settings, alerts);
     }
 
+    ledsUpdate(alerts);
     lv_timer_handler();
     delay(5);
 }

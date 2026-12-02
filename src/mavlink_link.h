@@ -31,6 +31,42 @@ struct TelemetrySnapshot {
 
     bool heartbeatSeen = false;
     uint32_t lastHeartbeatMs = 0;
+
+    // ---- Vehicle state (HEARTBEAT) ----
+    uint8_t mavType = 0;        // MAV_TYPE: plane, copter, rover...
+    uint32_t customMode = 0;    // ArduPilot flight mode number
+    bool armed = false;
+    uint32_t armedAtMs = 0;
+    uint32_t flightTimeS = 0;   // since arming; frozen at disarm
+
+    // ---- Battery (SYS_STATUS; needs the FC's SRx_EXT_STAT stream) ----
+    float battV = NAN;          // volts
+    float battA = NAN;          // amps
+    int8_t battPct = -1;        // -1 = unknown
+    uint32_t lastSysMs = 0;
+    bool sysOk = false;
+
+    // ---- GPS (GPS_RAW_INT; also SRx_EXT_STAT) ----
+    uint8_t gpsFix = 0;         // 0 none, 1 no fix, 2 2D, 3 3D, 4 DGPS, 5/6 RTK
+    uint8_t sats = 255;         // 255 = unknown
+    float hdop = NAN;
+    uint32_t lastGpsMs = 0;
+    bool gpsOk = false;
+
+    // ---- Radio link quality (RADIO_STATUS from the telemetry radio) ----
+    uint8_t rssi = 0;           // local, 0..254
+    uint8_t remRssi = 0;        // remote, 0..254
+    uint32_t lastRadioMs = 0;
+    bool radioOk = false;
+
+    // ---- Position and home ----
+    int32_t latE7 = 0, lonE7 = 0;
+    uint16_t hdgCdeg = 65535;   // heading, centidegrees; 65535 = unknown
+    bool havePos = false;
+    bool homeSet = false;       // home = where it armed (or the first 3D fix before that)
+    int32_t homeLatE7 = 0, homeLonE7 = 0;
+    float homeDistM = NAN;      // aircraft to home
+    float homeBearingDeg = NAN; // direction from the aircraft to home, 0..360 true
 };
 
 class MavlinkLink {
@@ -63,6 +99,9 @@ public:
     bool isLinkAlive(uint32_t staleAfterMs = 2000) const;
 
 private:
+    void setHome();
+    void updateHomeVector();
+
     HardwareSerial *uart_ = nullptr;
     TelemetrySnapshot snapshot_;
     ByteTap tap_ = nullptr;

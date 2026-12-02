@@ -8,8 +8,13 @@
 #define LV_COLOR_DEPTH 16
 #define LV_COLOR_16_SWAP 0
 
-#define LV_MEM_CUSTOM 0
-#define LV_MEM_SIZE (48U * 1024U)   /* internal LVGL heap, not the framebuffer */
+/* LVGL's memory comes from the normal heap, not a fixed static pool: a static
+ * pool eats the classic ESP32's small static RAM (the T-Display build ran out). */
+#define LV_MEM_CUSTOM 1
+#define LV_MEM_CUSTOM_INCLUDE <stdlib.h>
+#define LV_MEM_CUSTOM_ALLOC   malloc
+#define LV_MEM_CUSTOM_FREE    free
+#define LV_MEM_CUSTOM_REALLOC realloc
 
 #define LV_DISP_DEF_REFR_PERIOD 30  /* ms — ~33 fps LVGL refresh, plenty for gauges */
 #define LV_INDEV_DEF_READ_PERIOD 30

@@ -1,9 +1,11 @@
 #pragma once
 #include "gauge_ui.h"
 #include "mavlink_link.h"
+#include "settings.h"
 
-// Getters: the only per-instrument "logic". Ranges (min/max/ticks) are
-// starting points - tune them to your aircraft's real flight envelope.
+// Getters: the only per-instrument "logic". They return SI values (m/s, m);
+// the gauge multiplies by the unit scale. Ranges are starting points - tune
+// them to your aircraft's real flight envelope.
 
 inline float getAirspeed(const TelemetrySnapshot &d) { return d.airspeedMps; }
 inline float getGroundspeed(const TelemetrySnapshot &d) { return d.groundspeedMps; }
@@ -16,20 +18,32 @@ inline float getMaxAltitude(const TelemetrySnapshot &d) { return d.maxAltRelM; }
 inline bool vfrValid(const TelemetrySnapshot &d) { return d.vfrHudOk; }
 inline bool positionValid(const TelemetrySnapshot &d) { return d.positionOk; }
 
-inline GaugeConfig airspeedConfig() {
-    return GaugeConfig{"AIRSPEED", "m/s", 0.0f, 40.0f,   // PLACEHOLDER range
-                       1, 10,                            // tick every 1, label every 10
-                       getAirspeed, vfrValid, getMaxAirspeed};
+// Dial layout per unit: {tickStep, majorEvery}. Labels fall every
+// tickStep * majorEvery units, which is why they differ by unit.
+inline void speedDial(uint8_t u, int &tick, int &major) {
+    switch (u) {
+        case SPD_MPH: tick = 2;  major = 10; break; // labels every 20, 0..80
+        case SPD_KMH: tick = 5;  major = 4;  break; // every 20, 0..140
+        case SPD_KT:  tick = 2;  major = 5;  break; // every 10, 0..70
+        default:      tick = 1;  major = 10; break; // every 10, 0..40
+    }
 }
 
-inline GaugeConfig groundspeedConfig() {
-    return GaugeConfig{"GND SPEED", "m/s", 0.0f, 40.0f,  // PLACEHOLDER range
-                       1, 10,
-                       getGroundspeed, vfrValid, getMaxGroundspeed};
+inline GaugeConfig airspeedConfig(const Settings &s) {
+    int t, m; speedDial(s.speedUnit, t, m);
+    return GaugeConfig{"AIRSPEED", speedUnitName(s.speedUnit), 0.0f, speedGaugeMax(s.speedUnit),
+                       t, m, speedScale(s.speedUnit), getAirspeed, vfrValid, getMaxAirspeed};
 }
 
-inline GaugeConfig altitudeConfig() {
-    return GaugeConfig{"ALTITUDE", "m", 0.0f, 300.0f,    // PLACEHOLDER range
-                       10, 5,                            // tick every 10, label every 50
-                       getAltitude, positionValid, getMaxAltitude};
+inline GaugeConfig groundspeedConfig(const Settings &s) {
+    int t, m; speedDial(s.speedUnit, t, m);
+    return GaugeConfig{"GND SPEED", speedUnitName(s.speedUnit), 0.0f, speedGaugeMax(s.speedUnit),
+                       t, m, speedScale(s.speedUnit), getGroundspeed, vfrValid, getMaxGroundspeed};
+}
+
+inline GaugeConfig altitudeConfig(const Settings &s) {
+    bool ft = s.altUnit == ALT_FT;
+    return GaugeConfig{"ALTITUDE", altUnitName(s.altUnit), 0.0f, altGaugeMax(s.altUnit),
+                       ft ? 50 : 10, ft ? 4 : 5,        // labels every 200 ft / 50 m
+                       altScale(s.altUnit), getAltitude, positionValid, getMaxAltitude};
 }
