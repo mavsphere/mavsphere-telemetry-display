@@ -6,7 +6,9 @@ static const IPAddress BROADCAST_IP(192, 168, 4, 255);
 void Relay::begin(const char *ssid, const char *password, uint16_t port) {
     port_ = port;
     WiFi.mode(WIFI_AP);
-    WiFi.softAP(ssid, password);
+    bool ok = WiFi.softAP(ssid, password, 6);  // fixed channel 6, 2.4 GHz
+    Serial.printf("[relay] softAP '%s' %s, IP %s\n", ssid, ok ? "started" : "FAILED (password must be 8-63 chars)",
+                  WiFi.softAPIP().toString().c_str());
     udp_.begin(port_);
 }
 
