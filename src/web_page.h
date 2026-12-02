@@ -44,6 +44,9 @@ button.sec{background:#33404f}
 <label>Low battery %<select id="ba"><option value="0">Off</option><option>10</option><option>20</option><option>30</option><option>40</option><option>50</option></select></label>
 <label>LED strip<select id="led"><option value="0">Off</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
 <label>Screen brightness<select id="scr"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+<label>Radio baud rate<select id="bd"><option value="0">9600</option><option value="1">19200</option><option value="2">38400</option><option value="3">57600</option><option value="4">115200</option></select></label>
+<label>Wi-Fi name<input id="ap" maxlength="32"></label>
+<small>Wi-Fi network is open (no password). Changing its name drops everyone off it; rejoin by the new name. Baud must match the radio's serial port or GPS module.<br></small>
 <small>Alert values use the units chosen above; 0 = off.</small><br>
 <button id="apply">Apply</button><button id="rst" class="sec">Reset max</button><span id="msg"></span>
 </div>
@@ -90,10 +93,10 @@ const FIX=['NO GPS','NO FIX','2D','3D','DGPS','RTK FLT','RTK FIX'];
 function render(){
  const s=S,ss=SS[s.su]||1,sn=SN[s.su]||'m/s',as=AS[s.au]||1,an=AN[s.au]||'m';
  $('link').textContent=s.link?'LINK OK':'NO LINK';$('link').className='pill '+(s.link?'ok':'bad');
- $('mode').textContent=s.link?s.mode:'--';
- $('arm').textContent=s.armed?'ARMED':'DISARMED';$('arm').className='pill '+(s.armed?'ok':'warn');
+ $('mode').textContent=s.link?(s.nmea?'GPS ONLY':s.mode):'--';
+ $('arm').textContent=s.nmea?'':(s.armed?'ARMED':'DISARMED');$('arm').className='pill '+(s.armed?'ok':'warn');
  horizon(s.roll,s.pitch,s.att);
- const ds=[['d0',s.asp,'masp',s.vfr,s.aOver,'m0'],['d1',s.gs,'mgs',s.vfr,false,'m1']];
+ const ds=[['d0',s.asp,'masp',s.vfr,s.aOver,'m0'],['d1',s.gs,'mgs',s.gsok,false,'m1']];
  for(const [id,v,mk,ok,al,mid] of ds){
   const t=ST[s.su]||ST[0],d=dial(id,0,0,SM[s.su],t[0],t[1],sn,al);
   needle(d,ok&&s.link?v*ss:null,s[mk]==null?null:s[mk]*ss);
@@ -107,19 +110,19 @@ function render(){
   row('Battery',s.sys&&s.batV!=null?s.batV.toFixed(1)+' V'+(s.batPct>=0?' &nbsp;'+s.batPct+'%':'')+(s.batA!=null?' &nbsp;'+s.batA.toFixed(1)+' A':''):'--')+
   row('GPS',s.gps?(FIX[s.fix]||'?')+(s.sats>=0?', '+s.sats+' sat':'')+(s.hdop!=null?', HDOP '+s.hdop.toFixed(1):''):'--')+
   row('Radio',s.radio?'local '+s.rssi+'% / remote '+s.rrssi+'%':'--')+
-  row('Climb',s.vfr&&s.link?(s.climb*cl[0]).toFixed(1)+' '+cl[1]:'--')+
-  row('Home',hd)+row('Flight time',String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'))+
+  row('Climb',(s.vfr||s.nmea)&&s.link?(s.climb*cl[0]).toFixed(1)+' '+cl[1]:'--')+
+  row('Home',hd)+row('Flight time',s.nmea?'--':String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'))+
   row('Overspeed','<span class="'+(s.aOver?'red':'')+'">'+(s.aOver?'ALERT':'ok')+'</span>');
  if(!formInit){formInit=true;fill();}
 }
 function fill(){const s=S;
  $('su').value=s.su;$('au').value=s.au;
  $('os').value=s.os>0?Math.round(s.os*SS[s.su]):0;$('aa').value=s.aa>0?Math.round(s.aa*AS[s.au]):0;
- $('ba').value=s.ba;$('led').value=s.led;$('scr').value=s.scr;}
+ $('ba').value=s.ba;$('led').value=s.led;$('scr').value=s.scr;$('bd').value=s.bd;$('ap').value=s.ap;}
 async function post(url,body){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});return r.ok}
 $('apply').onclick=async()=>{
  const su=+$('su').value,au=+$('au').value;
- const b=new URLSearchParams({su,au,os:(+$('os').value/SS[su]).toFixed(3),aa:(+$('aa').value/AS[au]).toFixed(2),ba:$('ba').value,led:$('led').value,scr:$('scr').value});
+ const b=new URLSearchParams({su,au,os:(+$('os').value/SS[su]).toFixed(3),aa:(+$('aa').value/AS[au]).toFixed(2),ba:$('ba').value,led:$('led').value,scr:$('scr').value,bd:$('bd').value,ap:$('ap').value});
  $('msg').textContent=(await post('/api/set',b.toString()))?'Saved':'Failed';setTimeout(()=>$('msg').textContent='',2000);};
 $('rst').onclick=async()=>{await post('/api/resetmax','');};
 $('su').onchange=$('au').onchange=()=>{ // keep the alert numbers meaning the same speed or height

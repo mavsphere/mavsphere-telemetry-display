@@ -44,15 +44,21 @@ void StatusUI::update(const TelemetrySnapshot &d, bool linkAlive, const Settings
     int n = 0;
 
     if (!linkAlive) {
-        snprintf(text, sizeof(text), RED "NO LINK" END "\n\nwaiting for the\nflight controller");
+        snprintf(text, sizeof(text), RED "NO LINK" END "\n\nwaiting for the\nflight controller\nor GPS data");
         lv_label_set_text(label_, text);
         return;
     }
 
-    // Mode and arming
-    flightModeName(d.mavType, d.customMode, mode, sizeof(mode));
-    n += snprintf(text + n, sizeof(text) - n, "%s  %s\n", mode,
-                  d.armed ? GREEN "ARMED" END : AMBER "DISARMED" END);
+    bool gpsOnly = d.nmeaOk && !d.heartbeatOk;
+
+    // Mode and arming (a bare GPS module has neither)
+    if (gpsOnly) {
+        n += snprintf(text + n, sizeof(text) - n, AMBER "GPS ONLY" END "  no autopilot\n");
+    } else {
+        flightModeName(d.mavType, d.customMode, mode, sizeof(mode));
+        n += snprintf(text + n, sizeof(text) - n, "%s  %s\n", mode,
+                      d.armed ? GREEN "ARMED" END : AMBER "DISARMED" END);
+    }
 
     // Battery
     if (d.sysOk && !isnan(d.battV)) {
@@ -66,7 +72,7 @@ void StatusUI::update(const TelemetrySnapshot &d, bool linkAlive, const Settings
     }
 
     // GPS
-    if (d.gpsOk) {
+    if (d.gpsOk || (gpsOnly && d.lastGpsMs != 0)) {
         if (d.sats != 255) n += snprintf(text + n, sizeof(text) - n, "GPS %s  %u sat\n", gpsFixName(d.gpsFix), d.sats);
         else               n += snprintf(text + n, sizeof(text) - n, "GPS %s\n", gpsFixName(d.gpsFix));
     } else {
@@ -82,7 +88,7 @@ void StatusUI::update(const TelemetrySnapshot &d, bool linkAlive, const Settings
     }
 
     // Climb rate, in the altitude unit (m/s or ft/min)
-    if (d.vfrHudOk) {
+    if (d.climbOk) {
         n += snprintf(text + n, sizeof(text) - n, "CLIMB %+.1f %s\n",
                       d.climbMps * climbScale(s.altUnit), climbUnitName(s.altUnit));
     } else {
@@ -106,6 +112,7 @@ void StatusUI::update(const TelemetrySnapshot &d, bool linkAlive, const Settings
     }
 
     // Time since arming
-    n += snprintf(text + n, sizeof(text) - n, "TIME %02u:%02u", (unsigned)(d.flightTimeS / 60), (unsigned)(d.flightTimeS % 60));
+    if (gpsOnly) n += snprintf(text + n, sizeof(text) - n, "TIME --");
+    else n += snprintf(text + n, sizeof(text) - n, "TIME %02u:%02u", (unsigned)(d.flightTimeS / 60), (unsigned)(d.flightTimeS % 60));
     lv_label_set_text(label_, text);
 }

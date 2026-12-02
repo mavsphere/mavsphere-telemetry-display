@@ -1,4 +1,5 @@
 #pragma once
+#include "nmea.h"
 #include <Arduino.h>
 
 // Live telemetry snapshot, updated as MAVLink packets arrive.
@@ -31,6 +32,21 @@ struct TelemetrySnapshot {
 
     bool heartbeatSeen = false;
     uint32_t lastHeartbeatMs = 0;
+    bool heartbeatOk = false;   // autopilot heartbeat arriving now
+
+    // ---- Raw NMEA GPS (a GPS module's serial output passed through the radio) ----
+    // For aircraft with no flight controller. Gives ground speed, altitude
+    // above the starting point, position and climb rate, but no airspeed
+    // or attitude.
+    uint32_t lastNmeaMs = 0;      // any valid sentence
+    uint32_t lastNmeaSpeedMs = 0;
+    uint32_t lastNmeaAltMs = 0;
+    bool nmeaOk = false;          // GPS sentences arriving now
+
+    // What each instrument can show, whichever source it came from.
+    bool groundspeedOk = false;   // VFR_HUD or NMEA speed
+    bool altitudeOk = false;      // MAVLink position or NMEA altitude
+    bool climbOk = false;
 
     // ---- Vehicle state (HEARTBEAT) ----
     uint8_t mavType = 0;        // MAV_TYPE: plane, copter, rover...
@@ -89,20 +105,34 @@ public:
     // Feed one raw byte to the parser (used by poll() and the Wi-Fi source).
     void feedByte(uint8_t c);
 
-    // Forget the recorded maximums.
+    // Forget the recorded maximums. For a raw NMEA GPS this also zeroes the
+    // altitude at the current height and moves home to the current position.
     void resetMax();
+
+    // Change the serial speed without restarting.
+    void setBaud(uint32_t baud);
 
     const TelemetrySnapshot &data(uint32_t staleAfterMs = 2000);
 
-    // True if we've heard the autopilot's heartbeat recently. Use this to grey
-    // out / flag the display rather than showing stale numbers as if live.
+    // True if we've heard the autopilot's heartbeat, or valid NMEA GPS
+    // sentences, recently. Use this to grey out / flag the display rather than
+    // showing stale numbers as if live.
     bool isLinkAlive(uint32_t staleAfterMs = 2000) const;
 
 private:
     void setHome();
     void updateHomeVector();
+    void handleNmea(NmeaEvent e);
 
     HardwareSerial *uart_ = nullptr;
     TelemetrySnapshot snapshot_;
     ByteTap tap_ = nullptr;
+
+    NmeaParser nmea_;
+    bool nmeaBaselineSet_ = false;
+    double nmeaBaselineM_ = 0;     // altitude above sea level that counts as zero
+    double nmeaAltMslM_ = 0;       // latest altitude above sea level
+    double nmeaPrevAltM_ = 0;
+    uint32_t nmeaPrevAltMs_ = 0;
+    bool nmeaClimbPrimed_ = false;
 };

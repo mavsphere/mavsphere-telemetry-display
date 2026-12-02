@@ -3,11 +3,7 @@
 #include <Arduino.h>
 #include "relay.h"
 
-#if __has_include("wifi_credentials.h")
-    #include "wifi_credentials.h"
-#else
-    #error "Copy include/wifi_credentials.h.example to include/wifi_credentials.h and edit it."
-#endif
+#include "wifi_config.h"
 
 static constexpr int LORA_RX_PIN = 16; // radio TX -> this pin (RX2 on esp32dev)
 static constexpr uint32_t LORA_BAUD = 57600; // must match radio + FC port baud
@@ -18,7 +14,7 @@ void setup() {
     Serial.begin(115200);
     Serial2.setRxBufferSize(1024);
     Serial2.begin(LORA_BAUD, SERIAL_8N1, LORA_RX_PIN, -1); // listen only
-    relay.begin(TELEMETRY_WIFI_SSID, TELEMETRY_WIFI_PASSWORD, TELEMETRY_WIFI_UDP_PORT);
+    relay.begin(TELEMETRY_WIFI_SSID, TELEMETRY_WIFI_UDP_PORT);
     Serial.println("Gateway running.");
 }
 

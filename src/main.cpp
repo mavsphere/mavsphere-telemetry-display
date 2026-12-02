@@ -26,7 +26,7 @@
 //   RELAY_WIFI        wired radio, plus this unit relays it over Wi-Fi
 //   TELEMETRY_VIA_WIFI  no radio: receives the relay's stream over Wi-Fi
 #if defined(RELAY_WIFI) || defined(TELEMETRY_VIA_WIFI)
-    #include "wifi_credentials.h"
+    #include "wifi_config.h"
 #endif
 #if defined(RELAY_WIFI)
     #include "relay.h"
@@ -46,7 +46,6 @@ static constexpr int LORA_TX_PIN = 26; // header pin: ESP32 TX -> radio RX
 static constexpr int LORA_RX_PIN = 20; // P1 header: ESP32 RX <- radio TX
 static constexpr int LORA_TX_PIN = 21; // P1 header: ESP32 TX -> radio RX
 #endif
-static constexpr uint32_t LORA_BAUD = 57600; // must match radio + FC port baud
 
 // ---- Instruments, in the order a tap steps through them ----------------
 enum Instrument : uint8_t { HORIZON, AIRSPEED, GROUNDSPEED, ALTITUDE, STATUS_PAGE, INSTRUMENT_COUNT };
@@ -116,8 +115,8 @@ static void rebuildGauges() {
 static void infoText(uint8_t page, char *buf, size_t n) {
     if (page == 0) {
 #if defined(RELAY_WIFI)
-        snprintf(buf, n, "Wi-Fi access point\nName: %s\nPass: %s\nhttp://%s (%d joined)",
-                 TELEMETRY_WIFI_SSID, TELEMETRY_WIFI_PASSWORD,
+        snprintf(buf, n, "Wi-Fi access point\nName: %s\nOpen (no password)\nhttp://%s (%d joined)",
+                 settings.apName,
                  WiFi.softAPIP().toString().c_str(), (int)WiFi.softAPgetStationNum());
 #elif defined(TELEMETRY_VIA_WIFI)
         if (WiFi.status() == WL_CONNECTED) {
@@ -128,7 +127,7 @@ static void infoText(uint8_t page, char *buf, size_t n) {
         }
 #else
         snprintf(buf, n, "Wi-Fi off\nRadio wired to\nRX GPIO%d  TX GPIO%d\n%lu baud", LORA_RX_PIN, LORA_TX_PIN,
-                 (unsigned long)LORA_BAUD);
+                 (unsigned long)BAUD_RATES[settings.baudIdx]);
 #endif
     } else {
         uint32_t up = millis() / 1000;
@@ -140,10 +139,26 @@ static void infoText(uint8_t page, char *buf, size_t n) {
 
 static void saveSettings() { settingsSave(prefs, settings); }
 
-// Brightness-type settings take effect straight away.
+// What the hardware is currently running with (set at boot, updated by applyLive).
+static uint8_t appliedBaud = 0;
+static char appliedAp[AP_NAME_MAX + 1] = {0};
+
+// Brightness, baud rate and network name take effect straight away.
 static void applyLive() {
     backlightSet(settings.screenLevel);
     ledsSetLevel(settings.ledLevel);
+#if !defined(TELEMETRY_VIA_WIFI)
+    if (settings.baudIdx != appliedBaud) {
+        appliedBaud = settings.baudIdx;
+        mavlink.setBaud(BAUD_RATES[appliedBaud]);
+    }
+#endif
+#if defined(RELAY_WIFI)
+    if (strcmp(appliedAp, settings.apName) != 0) {
+        strcpy(appliedAp, settings.apName);
+        relay.rename(appliedAp);
+    }
+#endif
 }
 
 static void openConfig() {
@@ -165,6 +180,8 @@ void setup() {
 
     prefs.begin("instrument", false);
     settingsLoad(prefs, settings);
+    appliedBaud = settings.baudIdx;
+    strcpy(appliedAp, settings.apName);
 
     tft.init();
     tft.setRotation(DISPLAY_ROTATION);
@@ -194,11 +211,11 @@ void setup() {
 
     inputBegin();
 #if defined(TELEMETRY_VIA_WIFI)
-    wifiSource.begin(TELEMETRY_WIFI_SSID, TELEMETRY_WIFI_PASSWORD, TELEMETRY_WIFI_UDP_PORT);
+    wifiSource.begin(TELEMETRY_WIFI_SSID, TELEMETRY_WIFI_UDP_PORT);
 #else
-    mavlink.begin(Serial1, LORA_BAUD, LORA_RX_PIN, LORA_TX_PIN);
+    mavlink.begin(Serial1, BAUD_RATES[settings.baudIdx], LORA_RX_PIN, LORA_TX_PIN);
   #if defined(RELAY_WIFI)
-    relay.begin(TELEMETRY_WIFI_SSID, TELEMETRY_WIFI_PASSWORD, TELEMETRY_WIFI_UDP_PORT);
+    relay.begin(settings.apName, TELEMETRY_WIFI_UDP_PORT);
     mavlink.setTap(relayTap);
     webBegin();
   #endif

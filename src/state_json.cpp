@@ -33,7 +33,9 @@ size_t buildStateJson(char *buf, size_t n, const TelemetrySnapshot &d, bool link
     o.i("link", linkAlive);
     o.i("att", linkAlive && d.attitudeOk);
     o.i("vfr", linkAlive && d.vfrHudOk);
-    o.i("pos", linkAlive && d.positionOk);
+    o.i("pos", linkAlive && d.altitudeOk);
+    o.i("gsok", linkAlive && d.groundspeedOk);
+    o.i("nmea", linkAlive && d.nmeaOk && !d.heartbeatOk);  // raw GPS only, no flight controller
     o.num("roll", d.rollDeg);
     o.num("pitch", d.pitchDeg);
     o.num("asp", d.airspeedMps);
@@ -69,6 +71,8 @@ size_t buildStateJson(char *buf, size_t n, const TelemetrySnapshot &d, bool link
     o.num("aa", s.altAlertM, 1);
     o.i("ba", s.battAlertPct);
     o.i("led", s.ledLevel);
-    o.raw("\"scr\":%d}", s.screenLevel);
+    o.i("scr", s.screenLevel);
+    o.i("bd", s.baudIdx);
+    o.raw("\"ap\":\"%s\"}", s.apName);
     return o.len;
 }

@@ -24,8 +24,8 @@ holding **B** for 3 seconds.
 
 The menu has: speed units (m/s, mph, km/h, knots), altitude units (m, ft),
 overspeed alert, altitude alert, low-battery alert, LED strip brightness,
-screen brightness, reset max values, Wi-Fi and system info (access point name
-and password, address, firmware, link status), and save and exit. Settings
+screen brightness, radio baud rate, reset max values, Wi-Fi and system info (access
+point name, address, firmware, link status), and save and exit. Settings
 are kept through power cycles.
 
 Airspeed, ground speed and altitude each show their highest value since
@@ -66,7 +66,7 @@ your radio doesn't send RADIO_STATUS.
 `http://192.168.4.1/` on their own Wi-Fi network: live horizon, dials, status
 and a settings form, in any browser. It runs in its own task so a slow browser
 can't hold up the display or the radio. Anyone on the network can change
-settings, so keep the Wi-Fi password private.
+settings, and the network has no password (see below).
 
 ## Displays
 
@@ -106,10 +106,17 @@ sent. For the status page and battery alert also set Ext Stat
 
 ## Sharing telemetry over Wi-Fi
 
-Copy `include/wifi_credentials.h.example` to `include/wifi_credentials.h` and
-edit it (it is git-ignored). Every unit must use the same values. Without that
-file the three Wi-Fi builds fail with "wifi_credentials.h: No such file";
-plain `pio run` builds only `instrument`, so it is not needed for that.
+The relay's access point is **open: no password**, so there is nothing to type
+on a laptop or phone, but anyone in range can join, read the telemetry and
+change the unit's settings. Its name defaults to `mavsphere-telemetry`. Change
+it in the settings menu or on the web page (Wi-Fi name); the access point
+restarts and everyone rejoins under the new name.
+
+The Wi-Fi *receiver* builds (`instrument_wifi`, `tdisplay_wifi`) join by name
+set at build time: `mavsphere-telemetry` unless you add
+`-DTELEMETRY_WIFI_SSID=\"other-name\"` to their `build_flags` (see
+`src/wifi_config.h`). If you rename a relay, rebuild receivers with the same
+name. The old `include/wifi_credentials.h` is no longer used; delete it.
 
 | Build | Use |
 |---|---|
@@ -186,3 +193,27 @@ simple buffer/repeater chip, but try direct parallel wiring first.
 2. Tap or press BOOT through all five pages, power-cycle, check the choice is kept.
 3. Connect the radio and power the air side: "NO LINK" clears and values move.
 4. Tilt the airframe and check the horizon before flying.
+
+## Raw GPS from a bare module (no flight controller)
+
+The unit also understands plain NMEA text (GGA, RMC, VTG), so an aircraft with
+no autopilot can send a GPS module's serial output (for example a u-blox M10)
+straight through the telemetry radio. MAVLink and NMEA are decoded at the same
+time, so nothing needs switching.
+
+In this mode the instruments show what a GPS knows: **ground speed**,
+**altitude above the start point**, climb rate, satellites, and distance and
+bearing to the start point. The airspeed dial and horizon have no data (the
+round display's left number shows ground speed, labelled GS), and the status
+page reads GPS ONLY. There is no mode, armed state, battery or radio quality.
+
+- Altitude is measured from where the first fix was. Press-and-hold to **Reset
+  max values** (or the web Reset button) on the ground to zero the altitude
+  and move the start point to the current position.
+- Wire the GPS module's TX to the sending radio's serial RX, and set the
+  radio's serial speed to the module's baud (an M10 defaults to 9600 or 38400).
+  Then set **Radio baud rate** in the menu to the same value (9600, 19200,
+  38400, 57600 or 115200).
+- GPS altitude is a few metres noisy, and the module sends once a second, so
+  speed and altitude update at 1 Hz.
+- To try it without hardware: `python3 tools/telemetry_sim.py --nmea`.

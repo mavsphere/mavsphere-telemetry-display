@@ -3,13 +3,17 @@
 // The access point's default network is 192.168.4.0/24.
 static const IPAddress BROADCAST_IP(192, 168, 4, 255);
 
-void Relay::begin(const char *ssid, const char *password, uint16_t port) {
+void Relay::begin(const char *ssid, uint16_t port) {
     port_ = port;
     WiFi.mode(WIFI_AP);
-    bool ok = WiFi.softAP(ssid, password, 6);  // fixed channel 6, 2.4 GHz
-    Serial.printf("[relay] softAP '%s' %s, IP %s\n", ssid, ok ? "started" : "FAILED (password must be 8-63 chars)",
-                  WiFi.softAPIP().toString().c_str());
+    rename(ssid);
     udp_.begin(port_);
+}
+
+void Relay::rename(const char *ssid) {
+    bool ok = WiFi.softAP(ssid, nullptr, 6);  // open network, fixed channel 6, 2.4 GHz
+    Serial.printf("[relay] open softAP '%s' %s, IP %s\n", ssid, ok ? "started" : "FAILED",
+                  WiFi.softAPIP().toString().c_str());
 }
 
 void Relay::flush() {

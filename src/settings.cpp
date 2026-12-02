@@ -1,6 +1,7 @@
 #include "settings.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 float cycleThreshold(float currentSi, float scale, float step, float maxDisplayed, int dir) {
     if (currentSi <= 0) {
@@ -21,7 +22,33 @@ uint8_t cycleBattery(uint8_t current, int dir) {
     return (uint8_t)(v * 10);
 }
 
+uint8_t cycleBaud(uint8_t current, int dir) {
+    int v = (int)current + (dir >= 0 ? 1 : -1);
+    if (v >= BAUD_COUNT) v = 0;
+    if (v < 0) v = BAUD_COUNT - 1;
+    return (uint8_t)v;
+}
+
+bool sanitizeApName(char *dst, const char *src) {
+    size_t n = 0;
+    for (const char *c = src; *c && n < AP_NAME_MAX; c++) {
+        bool ok = (*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') ||
+                  *c == ' ' || *c == '_' || *c == '.' || *c == '-';
+        if (!ok) continue;
+        if (*c == ' ' && n == 0) continue; // no leading space
+        dst[n++] = *c;
+    }
+    while (n > 0 && dst[n - 1] == ' ') n--;  // no trailing space
+    dst[n] = 0;
+    return n > 0;
+}
+
 void settingsClamp(Settings &s) {
+    if (s.baudIdx >= BAUD_COUNT) s.baudIdx = BAUD_DEFAULT;
+    s.apName[AP_NAME_MAX] = 0;
+    char clean[AP_NAME_MAX + 1];
+    if (sanitizeApName(clean, s.apName)) memcpy(s.apName, clean, sizeof(clean));
+    else strcpy(s.apName, DEFAULT_AP_NAME);
     if (s.speedUnit >= SPD_UNIT_COUNT) s.speedUnit = SPD_MPS;
     if (s.altUnit >= ALT_UNIT_COUNT) s.altUnit = ALT_M;
     if (!(s.overspeedMps >= 0) || s.overspeedMps > 100) s.overspeedMps = 0; // also catches NaN
@@ -39,6 +66,11 @@ void settingsLoad(Preferences &p, Settings &s) {
     s.battAlertPct = p.getUChar("ba", s.battAlertPct);
     s.ledLevel     = p.getUChar("led", s.ledLevel);
     s.screenLevel  = p.getUChar("scr", s.screenLevel);
+    s.baudIdx      = p.getUChar("bd", s.baudIdx);
+    if (p.isKey("ap")) {
+        char name[AP_NAME_MAX + 2] = {0};
+        if (p.getString("ap", name, sizeof(name)) > 0) { strncpy(s.apName, name, AP_NAME_MAX); s.apName[AP_NAME_MAX] = 0; }
+    }
     settingsClamp(s);
 }
 
@@ -50,6 +82,8 @@ void settingsSave(Preferences &p, const Settings &s) {
     p.putUChar("ba", s.battAlertPct);
     p.putUChar("led", s.ledLevel);
     p.putUChar("scr", s.screenLevel);
+    p.putUChar("bd", s.baudIdx);
+    p.putString("ap", s.apName);
 }
 
 bool settingsApply(Settings &s, const char *key, const char *value) {
@@ -63,6 +97,8 @@ bool settingsApply(Settings &s, const char *key, const char *value) {
     else if (!strcmp(key, "ba"))  s.battAlertPct = (uint8_t)(i < 0 ? 255 : (i > 255 ? 255 : i));
     else if (!strcmp(key, "led")) s.ledLevel = (uint8_t)(i < 0 ? 255 : (i > 255 ? 255 : i));
     else if (!strcmp(key, "scr")) s.screenLevel = (uint8_t)(i < 0 ? 0 : (i > 255 ? 255 : i));
+    else if (!strcmp(key, "bd"))  s.baudIdx = (uint8_t)(i < 0 ? 255 : (i > 255 ? 255 : i));
+    else if (!strcmp(key, "ap")) { char clean[AP_NAME_MAX + 1]; if (sanitizeApName(clean, value)) strcpy(s.apName, clean); }
     else return false;
     settingsClamp(s);
     return true;

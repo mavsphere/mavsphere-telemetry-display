@@ -1,10 +1,9 @@
 #include "wifi_source.h"
 
-void WifiSource::begin(const char *ssid, const char *password, uint16_t port) {
+void WifiSource::begin(const char *ssid, uint16_t port) {
     ssid_ = ssid;
-    password_ = password;
     WiFi.mode(WIFI_STA);
-    WiFi.begin(ssid_, password_);
+    WiFi.begin(ssid_);
     udp_.begin(port);
 }
 
@@ -15,7 +14,7 @@ void WifiSource::poll(MavlinkLink &link) {
         if (now - lastAttemptMs_ > 5000) {
             lastAttemptMs_ = now;
             WiFi.disconnect();
-            WiFi.begin(ssid_, password_);
+            WiFi.begin(ssid_);
         }
         return;
     }

@@ -123,16 +123,20 @@ void HorizonUI::update(const TelemetrySnapshot &data, bool linkAlive, const Sett
     drawHorizon(attitudeOk ? data.rollDeg : 0.0f, attitudeOk ? data.pitchDeg : 0.0f);
 
     char buf[24];
-    if (linkAlive && data.vfrHudOk) snprintf(buf, sizeof(buf), "%.0f", data.airspeedMps * speedScale(set.speedUnit));
-    else                            snprintf(buf, sizeof(buf), "--");
+    // With no flight controller (raw GPS only) there is no airspeed: show ground speed instead.
+    bool gpsOnly = linkAlive && !data.vfrHudOk && data.groundspeedOk;
+    if (linkAlive && data.vfrHudOk)  snprintf(buf, sizeof(buf), "%.0f", data.airspeedMps * speedScale(set.speedUnit));
+    else if (gpsOnly)                snprintf(buf, sizeof(buf), "%.0f", data.groundspeedMps * speedScale(set.speedUnit));
+    else                             snprintf(buf, sizeof(buf), "--");
     lv_label_set_text(lblAirspeed_, buf);
     lv_obj_set_style_text_color(lblAirspeed_, alerts.overspeed ? lv_palette_main(LV_PALETTE_RED) : lv_color_white(), 0);
-    lv_label_set_text(lblAirspeedUnit_, speedUnitName(set.speedUnit));
+    if (gpsOnly) { char u[16]; snprintf(u, sizeof(u), "%s GS", speedUnitName(set.speedUnit)); lv_label_set_text(lblAirspeedUnit_, u); }
+    else lv_label_set_text(lblAirspeedUnit_, speedUnitName(set.speedUnit));
     lv_obj_align(lblAirspeedUnit_, LV_ALIGN_LEFT_MID, 14, 4);
     lv_obj_align(lblAirspeed_, LV_ALIGN_LEFT_MID, 14, -22);
 
     // Height above the arm point.
-    if (linkAlive && data.positionOk) snprintf(buf, sizeof(buf), "%.0f", data.altRelM * altScale(set.altUnit));
+    if (linkAlive && data.altitudeOk) snprintf(buf, sizeof(buf), "%.0f", data.altRelM * altScale(set.altUnit));
     else                              snprintf(buf, sizeof(buf), "--");
     lv_label_set_text(lblAlt_, buf);
     lv_obj_set_style_text_color(lblAlt_, alerts.altitude ? lv_palette_main(LV_PALETTE_RED) : lv_color_white(), 0);

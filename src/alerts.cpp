@@ -13,7 +13,7 @@ void alertsUpdate(AlertState &a, const TelemetrySnapshot &d, bool linkAlive, con
         a.overspeed = d.airspeedMps > s.overspeedMps * 0.95f;
     }
 
-    bool pos = linkAlive && d.positionOk;
+    bool pos = linkAlive && d.altitudeOk;
     if (s.altAlertM <= 0 || !pos) {
         a.altitude = false;
     } else if (!a.altitude) {

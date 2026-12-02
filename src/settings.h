@@ -9,6 +9,15 @@
 enum SpeedUnit : uint8_t { SPD_MPS, SPD_MPH, SPD_KMH, SPD_KT, SPD_UNIT_COUNT };
 enum AltUnit : uint8_t { ALT_M, ALT_FT, ALT_UNIT_COUNT };
 
+// Radio / GPS serial speeds the menu steps through (bits per second).
+constexpr uint32_t BAUD_RATES[] = {9600, 19200, 38400, 57600, 115200};
+constexpr uint8_t BAUD_COUNT = sizeof(BAUD_RATES) / sizeof(BAUD_RATES[0]);
+constexpr uint8_t BAUD_DEFAULT = 3; // 57600, the LR868 radio's default
+
+// Name of the Wi-Fi network a relay unit creates (open, no password).
+#define DEFAULT_AP_NAME "mavsphere-telemetry"
+constexpr size_t AP_NAME_MAX = 32;
+
 struct Settings {
     uint8_t speedUnit = SPD_MPS;
     uint8_t altUnit = ALT_M;
@@ -17,6 +26,8 @@ struct Settings {
     uint8_t battAlertPct = 0; // 0 = alert off. Flashes below this charge.
     uint8_t ledLevel = 3;     // LED strip brightness 0 (off) .. 5
     uint8_t screenLevel = 5;  // screen brightness 1 .. 5
+    uint8_t baudIdx = BAUD_DEFAULT; // serial speed from the radio (index into BAUD_RATES)
+    char apName[AP_NAME_MAX + 1] = DEFAULT_AP_NAME; // relay's Wi-Fi network name
 };
 
 // ---- Units: displayed value = SI value * scale ------------------------------
@@ -52,6 +63,13 @@ float cycleThreshold(float currentSi, float scale, float step, float maxDisplaye
 
 // Low-battery alert: Off, 10, 20, 30, 40, 50 %.
 uint8_t cycleBattery(uint8_t current, int dir);
+
+// Radio baud rate: steps through BAUD_RATES with wrap-around.
+uint8_t cycleBaud(uint8_t current, int dir);
+
+// Keeps letters, digits, space, '_', '.', '-' (max 32, no leading/trailing
+// space). Returns false if nothing usable is left.
+bool sanitizeApName(char *dst, const char *src);
 
 void settingsClamp(Settings &s);
 void settingsLoad(Preferences &p, Settings &s);

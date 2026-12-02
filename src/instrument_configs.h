@@ -16,7 +16,8 @@ inline float getMaxGroundspeed(const TelemetrySnapshot &d) { return d.maxGrounds
 inline float getMaxAltitude(const TelemetrySnapshot &d) { return d.maxAltRelM; }
 
 inline bool vfrValid(const TelemetrySnapshot &d) { return d.vfrHudOk; }
-inline bool positionValid(const TelemetrySnapshot &d) { return d.positionOk; }
+inline bool positionValid(const TelemetrySnapshot &d) { return d.altitudeOk; }  // MAVLink or raw GPS
+inline bool groundspeedValid(const TelemetrySnapshot &d) { return d.groundspeedOk; }
 
 // Dial layout per unit: {tickStep, majorEvery}. Labels fall every
 // tickStep * majorEvery units, which is why they differ by unit.
@@ -38,7 +39,7 @@ inline GaugeConfig airspeedConfig(const Settings &s) {
 inline GaugeConfig groundspeedConfig(const Settings &s) {
     int t, m; speedDial(s.speedUnit, t, m);
     return GaugeConfig{"GND SPEED", speedUnitName(s.speedUnit), 0.0f, speedGaugeMax(s.speedUnit),
-                       t, m, speedScale(s.speedUnit), getGroundspeed, vfrValid, getMaxGroundspeed};
+                       t, m, speedScale(s.speedUnit), getGroundspeed, groundspeedValid, getMaxGroundspeed};
 }
 
 inline GaugeConfig altitudeConfig(const Settings &s) {

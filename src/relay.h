@@ -8,7 +8,10 @@
 // Instruments, a laptop or a ground station join the network and listen.
 class Relay {
 public:
-    void begin(const char *ssid, const char *password, uint16_t port);
+    // Starts an open (no password) access point called ssid.
+    void begin(const char *ssid, uint16_t port);
+    // Restart the access point under a new name (clients rejoin by name).
+    void rename(const char *ssid);
 
     // Queue bytes for sending. Sent when the buffer fills or poll() sees 20 ms pass.
     void send(const uint8_t *data, size_t len);

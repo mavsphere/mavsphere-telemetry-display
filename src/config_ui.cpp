@@ -3,13 +3,13 @@
 #include <stdio.h>
 
 enum ConfigItem : uint8_t {
-    CI_SPEED, CI_ALT, CI_OVERSPEED, CI_ALTALERT, CI_BATT, CI_LED, CI_SCREEN,
+    CI_SPEED, CI_ALT, CI_OVERSPEED, CI_ALTALERT, CI_BATT, CI_LED, CI_SCREEN, CI_BAUD,
     CI_RESETMAX, CI_INFO, CI_EXIT, CI_COUNT
 };
 
 static const char *ITEM_NAMES[CI_COUNT] = {
     "Speed units", "Altitude units", "Overspeed alert", "Altitude alert",
-    "Low battery alert", "LED strip", "Screen brightness", "Reset max values",
+    "Low battery alert", "LED strip", "Screen brightness", "Radio baud rate", "Reset max values",
     "Wi-Fi & system info", "Save & exit",
 };
 
@@ -103,6 +103,7 @@ void ConfigUI::render(const Settings &s) {
             else                 snprintf(buf, sizeof(buf), "Level %u", s.ledLevel);
             break;
         case CI_SCREEN:    snprintf(buf, sizeof(buf), "Level %u", s.screenLevel); break;
+        case CI_BAUD:      snprintf(buf, sizeof(buf), "%lu", (unsigned long)BAUD_RATES[s.baudIdx]); break;
         case CI_RESETMAX:
             snprintf(buf, sizeof(buf), millis() < doneUntilMs_ ? "Done" : "Press to reset");
             break;
@@ -158,6 +159,9 @@ ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
                 out.changed = true; break;
             case CI_SCREEN:
                 s.screenLevel = (uint8_t)((s.screenLevel - 1 + 5 + dir) % 5 + 1);
+                out.changed = true; break;
+            case CI_BAUD:
+                s.baudIdx = cycleBaud(s.baudIdx, dir);
                 out.changed = true; break;
             case CI_RESETMAX:
                 out.resetMax = true;

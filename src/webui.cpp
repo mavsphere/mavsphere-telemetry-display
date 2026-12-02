@@ -23,7 +23,7 @@ static void handleRoot() {
 }
 
 static void handleState() {
-    static char json[900];
+    static char json[1100];
     xSemaphoreTake(lock, portMAX_DELAY);
     buildStateJson(json, sizeof(json), snap, snapLink, snapSettings, snapAlerts);
     xSemaphoreGive(lock);
@@ -34,7 +34,7 @@ static void handleState() {
 static void handleSet() {
     xSemaphoreTake(lock, portMAX_DELAY);
     Settings s = settingsPending ? pendingSettings : snapSettings;
-    static const char *keys[] = {"su", "au", "os", "aa", "ba", "led", "scr"};
+    static const char *keys[] = {"su", "au", "os", "aa", "ba", "led", "scr", "bd", "ap"};
     for (const char *k : keys) {
         if (server.hasArg(k)) settingsApply(s, k, server.arg(k).c_str());
     }

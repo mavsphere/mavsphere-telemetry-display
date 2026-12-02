@@ -8,6 +8,10 @@
 // miserable thing to debug on hardware.
 #include <common/mavlink.h>
 
+void MavlinkLink::setBaud(uint32_t baud) {
+    if (uart_) uart_->updateBaudRate(baud);
+}
+
 void MavlinkLink::begin(HardwareSerial &uartPort, uint32_t baud, int rxPin, int txPin) {
     uart_ = &uartPort;
     // 8N1 matches the radio's default UART framing. If you've changed the
@@ -25,13 +29,23 @@ const TelemetrySnapshot &MavlinkLink::data(uint32_t staleAfterMs) {
     snapshot_.sysOk      = fresh(snapshot_.lastSysMs);
     snapshot_.gpsOk      = fresh(snapshot_.lastGpsMs);
     snapshot_.radioOk    = fresh(snapshot_.lastRadioMs);
+    snapshot_.heartbeatOk = fresh(snapshot_.lastHeartbeatMs);
+
+    // A GPS module at 1 Hz can be 1.x s between sentences, so allow longer.
+    auto nmeaFresh = [&](uint32_t last) { return last != 0 && now - last < (staleAfterMs > 3000 ? staleAfterMs : 3000); };
+    snapshot_.nmeaOk = nmeaFresh(snapshot_.lastNmeaMs);
+    snapshot_.groundspeedOk = snapshot_.vfrHudOk || nmeaFresh(snapshot_.lastNmeaSpeedMs);
+    snapshot_.altitudeOk    = snapshot_.positionOk || nmeaFresh(snapshot_.lastNmeaAltMs);
+    snapshot_.climbOk       = snapshot_.vfrHudOk || nmeaFresh(snapshot_.lastNmeaAltMs);
     if (snapshot_.armed) snapshot_.flightTimeS = (now - snapshot_.armedAtMs) / 1000;
     return snapshot_;
 }
 
 bool MavlinkLink::isLinkAlive(uint32_t staleAfterMs) const {
-    if (!snapshot_.heartbeatSeen) return false;
-    return (millis() - snapshot_.lastHeartbeatMs) < staleAfterMs;
+    uint32_t now = millis();
+    if (snapshot_.heartbeatSeen && now - snapshot_.lastHeartbeatMs < staleAfterMs) return true;
+    uint32_t nmeaStale = staleAfterMs > 3000 ? staleAfterMs : 3000;
+    return snapshot_.lastNmeaMs != 0 && now - snapshot_.lastNmeaMs < nmeaStale;
 }
 
 void MavlinkLink::poll() {
@@ -73,11 +87,77 @@ void MavlinkLink::updateHomeVector() {
 
 void MavlinkLink::resetMax() {
     snapshot_.maxAirspeedMps = snapshot_.maxGroundspeedMps = snapshot_.maxAltRelM = NAN;
+    // A bare GPS has no arm point: "reset" is when you say you're on the ground.
+    if (snapshot_.lastNmeaAltMs != 0 && millis() - snapshot_.lastNmeaAltMs < 3000) {
+        nmeaBaselineM_ = nmeaAltMslM_;
+        nmeaBaselineSet_ = true;
+        snapshot_.altRelM = 0;
+        setHome();
+        updateHomeVector();
+    }
+}
+
+// A valid NMEA sentence arrived: copy what it carries into the snapshot.
+void MavlinkLink::handleNmea(NmeaEvent e) {
+    uint32_t now = millis();
+    const NmeaData &n = nmea_.data();
+    snapshot_.lastNmeaMs = now;
+
+    if (e == NmeaEvent::GGA) {
+        snapshot_.sats = n.sats;
+        snapshot_.hdop = n.hdop;
+        snapshot_.lastGpsMs = now;
+        // GGA quality: 0 none, 1 GPS, 2 DGPS, 4 RTK fixed, 5 RTK float
+        snapshot_.gpsFix = n.quality == 0 ? 1 : n.quality == 2 ? 4 : n.quality == 4 ? 6 : n.quality == 5 ? 5 : 3;
+        if (n.quality > 0 && n.haveLatLon) {
+            snapshot_.latE7 = (int32_t)(n.lat * 1e7);
+            snapshot_.lonE7 = (int32_t)(n.lon * 1e7);
+            snapshot_.havePos = true;
+            if (!snapshot_.homeSet) setHome(); // first fix, until reset
+            updateHomeVector();
+        }
+        if (n.quality > 0 && !isnan(n.altMslM)) {
+            nmeaAltMslM_ = n.altMslM;
+            if (!nmeaBaselineSet_) { nmeaBaselineM_ = n.altMslM; nmeaBaselineSet_ = true; }
+            snapshot_.altRelM = (float)(n.altMslM - nmeaBaselineM_);
+            snapshot_.lastNmeaAltMs = now;
+            track(snapshot_.maxAltRelM, snapshot_.altRelM);
+
+            // Climb rate from altitude change, smoothed (GPS altitude is noisy).
+            if (nmeaClimbPrimed_ && now - nmeaPrevAltMs_ > 100 && now - nmeaPrevAltMs_ < 3000) {
+                float raw = (float)((n.altMslM - nmeaPrevAltM_) / ((now - nmeaPrevAltMs_) / 1000.0));
+                snapshot_.climbMps = 0.7f * snapshot_.climbMps + 0.3f * raw;
+            } else if (!nmeaClimbPrimed_) {
+                snapshot_.climbMps = 0;
+            }
+            nmeaPrevAltM_ = n.altMslM;
+            nmeaPrevAltMs_ = now;
+            nmeaClimbPrimed_ = true;
+        }
+    } else if (e == NmeaEvent::RMC || e == NmeaEvent::VTG) {
+        if (n.haveSpeed) {
+            snapshot_.groundspeedMps = n.speedMps;
+            snapshot_.lastNmeaSpeedMs = now;
+            track(snapshot_.maxGroundspeedMps, n.speedMps);
+        }
+        if (e == NmeaEvent::RMC && !isnan(n.courseDeg)) snapshot_.hdgCdeg = (uint16_t)(n.courseDeg * 100);
+        if (e == NmeaEvent::RMC && n.haveLatLon) { // position between GGAs
+            snapshot_.latE7 = (int32_t)(n.lat * 1e7);
+            snapshot_.lonE7 = (int32_t)(n.lon * 1e7);
+            snapshot_.havePos = true;
+            updateHomeVector();
+        }
+    }
 }
 
 void MavlinkLink::feedByte(uint8_t c) {
     mavlink_message_t msg;
     mavlink_status_t status;
+
+    // Both protocols are decoded all the time: NMEA text and MAVLink frames can't
+    // be mistaken for each other, so the source is simply whichever one arrives.
+    NmeaEvent ne = nmea_.feed(c);
+    if (ne != NmeaEvent::NONE) handleNmea(ne);
 
     if (!mavlink_parse_char(MAVLINK_COMM_0, c, &msg, &status)) return;
 
