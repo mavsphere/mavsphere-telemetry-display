@@ -1,12 +1,31 @@
-# ESP32-C3 round flight instrument
+# ESP32 flight instruments
 
-One firmware for the ESP32-2424S012 (ESP32-C3, 1.28" 240x240 GC9A01). It shows
+One firmware for two displays: the ESP32-2424S012 (ESP32-C3, 1.28" round 240x240) and the
+LilyGo T-Display (ESP32, 240x135). It shows
 an artificial horizon, airspeed, ground speed or altitude from MAVLink received
 over an LR868-F telemetry radio.
 
-**Tap the screen** (touch version) **or press BOOT** to change instrument. The
+**Tap the screen** (touch version) **or press BOOT** to change instrument. On the
+T-Display, press either side button. The
 choice is saved, so each unit restarts on its own instrument. Don't hold BOOT
 while powering up: that enters download mode.
+
+**Hold for 1.5 seconds** to reset the recorded maximums. Airspeed, ground speed
+and altitude each show their highest value since power-up (or the last reset)
+as `MAX` text and an amber mark on the dial. A glitch, or blowing into the
+pitot tube, will record a false maximum, so reset after pre-flight checks.
+
+## Displays
+
+| Display | Builds | Notes |
+|---|---|---|
+| Round 240x240 | `instrument`, `instrument_relay`, `instrument_wifi` | Large dial, number and max inside it |
+| T-Display 240x135 | `tdisplay`, `tdisplay_relay`, `tdisplay_wifi` | Small dial on the left, big number and max on the right. The horizon fills the screen |
+
+T-Display: assumes the original ESP32 T-Display (ST7789 135x240, buttons on
+GPIO0 and GPIO35). The T-Display S3 needs different settings. The radio goes on
+GPIO27 (RX, from radio TX) and GPIO26 (TX, to radio RX). If the picture is
+upside down, set `DISPLAY_ROTATION` to 3 in `src/display_config.h`.
 
 ## Building
 
@@ -53,7 +72,8 @@ that the relay unit keeps drawing smoothly, and test the Wi-Fi range.
 
 - `src/main.cpp` - screens, switching, saved choice
 - `src/relay.*`, `src/wifi_source.*`, `src/gateway_main.cpp` - Wi-Fi relay, receiver and screenless gateway
-- `src/input.*` - touch and BOOT button
+- `src/display_config.h` - screen size for each display
+- `src/input.*` - touch and buttons: tap or press, and hold
 - `src/mavlink_link.*` - MAVLink parsing and stale-data detection
 - `src/horizon_ui.*`, `src/gauge_ui.*` - drawing
 - `src/instrument_configs.h` - dial ranges (placeholders: tune to your aircraft)

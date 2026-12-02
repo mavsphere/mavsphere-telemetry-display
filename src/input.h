@@ -1,9 +1,10 @@
 #pragma once
 #include <Arduino.h>
 
-// "Next instrument" input: a tap on the touch panel (CST816D) or a press of
-// the BOOT button. Boards without touch just use the button.
-void inputBegin();
+// One input, however many buttons or touch panels the board has:
+//   short press / tap -> NEXT (change instrument)
+//   hold for 1.5 s    -> RESET_MAX (forget the recorded maximums)
+enum class InputEvent { NONE, NEXT, RESET_MAX };
 
-// True once for each new tap or press.
-bool inputNextPressed();
+void inputBegin();
+InputEvent inputPoll(); // call every loop

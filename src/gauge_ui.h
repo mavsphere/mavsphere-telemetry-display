@@ -22,6 +22,9 @@ struct GaugeConfig {
     // Says whether that value is currently arriving.
     using ValidGetter = bool (*)(const TelemetrySnapshot &);
     ValidGetter isValid;
+
+    // The highest value so far, NAN if none yet.
+    ValueGetter getMax;
 };
 
 class GaugeUI {
@@ -34,6 +37,9 @@ private:
     lv_obj_t *meter_ = nullptr;
     lv_meter_scale_t *scale_ = nullptr;
     lv_meter_indicator_t *needle_ = nullptr;
+    lv_meter_indicator_t *maxMark_ = nullptr; // amber mark at the highest value
+    lv_obj_t *lblUnit_ = nullptr;
+    lv_obj_t *lblMax_ = nullptr;
     lv_obj_t *lblValue_ = nullptr;
     lv_obj_t *lblLinkWarn_ = nullptr;
 };

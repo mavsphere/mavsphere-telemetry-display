@@ -8,6 +8,7 @@
 #include "gauge_ui.h"
 #include "instrument_configs.h"
 #include "input.h"
+#include "display_config.h"
 
 // ---- Telemetry source, chosen per build (see platformio.ini) ------------
 //   default           wired radio only
@@ -26,9 +27,14 @@
     static WifiSource wifiSource;
 #endif
 
-// ---- UART to the ground LoRa radio (the board's P1 header) --------------
-static constexpr int LORA_RX_PIN = 20; // ESP32 RX <- radio TX
-static constexpr int LORA_TX_PIN = 21; // ESP32 TX -> radio RX
+// ---- UART to the ground LoRa radio --------------------------------------
+#if defined(DISPLAY_TDISPLAY)
+static constexpr int LORA_RX_PIN = 27; // header pin: ESP32 RX <- radio TX
+static constexpr int LORA_TX_PIN = 26; // header pin: ESP32 TX -> radio RX
+#else
+static constexpr int LORA_RX_PIN = 20; // P1 header: ESP32 RX <- radio TX
+static constexpr int LORA_TX_PIN = 21; // P1 header: ESP32 TX -> radio RX
+#endif
 static constexpr uint32_t LORA_BAUD = 57600; // must match radio + FC port baud
 
 // ---- Instruments, in the order a tap steps through them ----------------
@@ -42,7 +48,7 @@ static uint8_t current = HORIZON;
 static Preferences prefs;
 static TFT_eSPI tft = TFT_eSPI();
 static lv_disp_draw_buf_t drawBuf;
-static lv_color_t lvBuf1[240 * 30]; // partial LVGL render buffer (not the horizon canvas)
+static lv_color_t lvBuf1[SCREEN_W * 30]; // partial LVGL render buffer (not the horizon canvas)
 static MavlinkLink mavlink;
 
 static void dispFlush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *color_p) {
@@ -87,16 +93,16 @@ void setup() {
     Serial.begin(115200);
 
     tft.init();
-    tft.setRotation(0);
+    tft.setRotation(DISPLAY_ROTATION);
     tft.fillScreen(TFT_BLACK);
 
     lv_init();
-    lv_disp_draw_buf_init(&drawBuf, lvBuf1, nullptr, 240 * 30);
+    lv_disp_draw_buf_init(&drawBuf, lvBuf1, nullptr, SCREEN_W * 30);
 
     static lv_disp_drv_t dispDrv;
     lv_disp_drv_init(&dispDrv);
-    dispDrv.hor_res = 240;
-    dispDrv.ver_res = 240;
+    dispDrv.hor_res = SCREEN_W;
+    dispDrv.ver_res = SCREEN_H;
     dispDrv.flush_cb = dispFlush;
     dispDrv.draw_buf = &drawBuf;
     lv_disp_drv_register(&dispDrv);
@@ -135,9 +141,17 @@ void loop() {
   #endif
 #endif
 
-    if (inputNextPressed()) {
-        showInstrument((current + 1) % INSTRUMENT_COUNT);
-        prefs.putUChar("page", current);
+    switch (inputPoll()) {
+        case InputEvent::NEXT:
+            showInstrument((current + 1) % INSTRUMENT_COUNT);
+            prefs.putUChar("page", current);
+            break;
+        case InputEvent::RESET_MAX:
+            mavlink.resetMax();
+            updateCurrent();
+            break;
+        default:
+            break;
     }
 
     static uint32_t lastUiUpdate = 0;

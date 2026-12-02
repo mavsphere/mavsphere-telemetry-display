@@ -14,6 +14,11 @@ struct TelemetrySnapshot {
     float altRelM   = 0;      // GLOBAL_POSITION_INT.relative_alt (mm -> m) — height above home/arm point
     float climbMps  = 0;      // VFR_HUD.climb
 
+    // Highest values since power-up or the last resetMax(). NAN until seen.
+    float maxAirspeedMps    = NAN;
+    float maxGroundspeedMps = NAN;
+    float maxAltRelM        = NAN;
+
     uint32_t lastAttitudeMs = 0;
     uint32_t lastVfrHudMs   = 0;
     uint32_t lastPosMs      = 0;
@@ -47,6 +52,9 @@ public:
 
     // Feed one raw byte to the parser (used by poll() and the Wi-Fi source).
     void feedByte(uint8_t c);
+
+    // Forget the recorded maximums.
+    void resetMax();
 
     const TelemetrySnapshot &data(uint32_t staleAfterMs = 2000);
 

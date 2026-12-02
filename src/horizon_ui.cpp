@@ -1,18 +1,15 @@
 #include "horizon_ui.h"
 #include <math.h>
 #include <stdio.h>
+#include "display_config.h"
 
-lv_color_t HorizonUI::canvasBuf_[240 * 240];
+lv_color_t HorizonUI::canvasBuf_[SCREEN_W * SCREEN_H];
 
 // ---- Tuning constants -------------------------------------------------
-// How many pixels the horizon line shifts per degree of pitch. Bigger =
-// more sensitive display (horizon moves further for the same pitch
-// change) but clips to sky/ground-only sooner at extreme pitch. 4.0
-// gives a usable range of roughly +/-30 deg before the horizon line runs
-// off the visible disc, which suits gentle glider/trainer flying.
-// Increase for more resolution near level flight, decrease for more
-// range if you fly more aggressively.
-static constexpr float PITCH_PX_PER_DEG = 4.0f;
+// Pixels the horizon shifts per degree of pitch: the screen shows about
+// +/-30 degrees before the line runs off. Raise it for more resolution near
+// level flight, lower it for more range.
+static constexpr float PITCH_PX_PER_DEG = SCREEN_H / 60.0f;
 
 // A right bank must tilt the horizon anticlockwise (right-hand end up).
 // Still bench-test by hand-tilting the airframe before flying: if the FC or
@@ -31,7 +28,7 @@ static const uint16_t COLOR_MARKER = rgb565(0xFF, 0xD5, 0x00);  // fixed aircraf
 
 void HorizonUI::begin(lv_obj_t *parent) {
     canvas_ = lv_canvas_create(parent);
-    lv_canvas_set_buffer(canvas_, canvasBuf_, 240, 240, LV_IMG_CF_TRUE_COLOR);
+    lv_canvas_set_buffer(canvas_, canvasBuf_, SCREEN_W, SCREEN_H, LV_IMG_CF_TRUE_COLOR);
     lv_obj_center(canvas_);
 
     // Airspeed readout, left side.
@@ -58,30 +55,28 @@ void HorizonUI::begin(lv_obj_t *parent) {
 }
 
 void HorizonUI::drawHorizon(float rollDeg, float pitchDeg) {
-    const int cx = 120, cy = 120;
-    const int radius = 118; // slightly inset from 120 so the bezel ring is visible
+    const int cx = SCREEN_W / 2, cy = SCREEN_H / 2;
+    const int radius = SCREEN_W / 2 - 2; // round screens only: leaves the bezel ring visible
 
     float theta = ROLL_SIGN * rollDeg * (float)M_PI / 180.0f;
     float ct = cosf(theta), st = sinf(theta);
     float horizonY = pitchDeg * PITCH_PX_PER_DEG; // in the level (unrotated) frame
 
-    for (int y = 0; y < 240; y++) {
+    for (int y = 0; y < SCREEN_H; y++) {
         int dy = y - cy;
-        uint16_t *row = (uint16_t *)&canvasBuf_[y * 240];
+        uint16_t *row = (uint16_t *)&canvasBuf_[y * SCREEN_W];
 
-        for (int x = 0; x < 240; x++) {
+        for (int x = 0; x < SCREEN_W; x++) {
             int dx = x - cx;
 
-            if (dx * dx + dy * dy > radius * radius) {
+            if (SCREEN_ROUND && dx * dx + dy * dy > radius * radius) {
                 row[x] = COLOR_BEZEL;
                 continue;
             }
 
-            // Rotate this screen point back into the "level" background
-            // frame so we can test it against a flat horizon line there.
-            float xr = dx * ct + dy * st;
+            // Rotate this screen point back into the level frame, then
+            // test it against a flat horizon line there.
             float yr = -dx * st + dy * ct;
-            (void)xr; // only the y-component matters for a flat horizon
 
             if (fabsf(yr - horizonY) < 1.5f) {
                 row[x] = COLOR_LINE; // horizon boundary line itself
@@ -93,17 +88,13 @@ void HorizonUI::drawHorizon(float rollDeg, float pitchDeg) {
         }
     }
 
-    // Fixed aircraft reference symbol — does NOT rotate with roll, stays
-    // put so you're reading roll/pitch of the background relative to it.
+    // Fixed aircraft symbol: it does not rotate, so you read the background
+    // against it.
     for (int i = -14; i <= 14; i++) {
-        if (cx + i >= 0 && cx + i < 240) {
-            ((uint16_t *)&canvasBuf_[cy * 240])[cx + i] = COLOR_MARKER;
-        }
+        ((uint16_t *)&canvasBuf_[cy * SCREEN_W])[cx + i] = COLOR_MARKER;
     }
     for (int i = -4; i <= 4; i++) {
-        if (cy + i >= 0 && cy + i < 240) {
-            ((uint16_t *)&canvasBuf_[(cy + i) * 240])[cx] = COLOR_MARKER;
-        }
+        ((uint16_t *)&canvasBuf_[(cy + i) * SCREEN_W])[cx] = COLOR_MARKER;
     }
 
     lv_obj_invalidate(canvas_);

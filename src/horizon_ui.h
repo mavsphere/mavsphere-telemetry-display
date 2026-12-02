@@ -1,6 +1,7 @@
 #pragma once
 #include <lvgl.h>
 #include "mavlink_link.h"
+#include "display_config.h"
 
 class HorizonUI {
 public:
@@ -20,7 +21,7 @@ private:
 
     // Canvas pixel buffer (RGB565, 240x240) — lives for the program's
     // lifetime, not on the stack.
-    static lv_color_t canvasBuf_[240 * 240];
+    static lv_color_t canvasBuf_[SCREEN_W * SCREEN_H];
 
     void drawHorizon(float rollDeg, float pitchDeg);
 };

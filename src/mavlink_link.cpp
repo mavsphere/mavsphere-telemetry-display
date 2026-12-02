@@ -43,6 +43,14 @@ void MavlinkLink::poll() {
     }
 }
 
+static void track(float &maxValue, float v) {
+    if (isnan(maxValue) || v > maxValue) maxValue = v;
+}
+
+void MavlinkLink::resetMax() {
+    snapshot_.maxAirspeedMps = snapshot_.maxGroundspeedMps = snapshot_.maxAltRelM = NAN;
+}
+
 void MavlinkLink::feedByte(uint8_t c) {
     mavlink_message_t msg;
     mavlink_status_t status;
@@ -76,6 +84,8 @@ void MavlinkLink::feedByte(uint8_t c) {
             snapshot_.airspeedMps    = vfr.airspeed;
             snapshot_.groundspeedMps = vfr.groundspeed;
             snapshot_.climbMps       = vfr.climb;
+            track(snapshot_.maxAirspeedMps, vfr.airspeed);
+            track(snapshot_.maxGroundspeedMps, vfr.groundspeed);
             snapshot_.lastVfrHudMs   = now;
             break;
         }
@@ -85,6 +95,7 @@ void MavlinkLink::feedByte(uint8_t c) {
             mavlink_msg_global_position_int_decode(&msg, &pos);
             snapshot_.altMslM = pos.alt / 1000.0f;          // mm -> m, AMSL
             snapshot_.altRelM = pos.relative_alt / 1000.0f; // mm -> m, above home
+            track(snapshot_.maxAltRelM, snapshot_.altRelM);
             snapshot_.lastPosMs = now;
             break;
         }
