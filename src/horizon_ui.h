@@ -19,9 +19,9 @@ private:
     lv_obj_t *lblAlt_ = nullptr;
     lv_obj_t *lblLinkWarn_ = nullptr;
 
-    // Canvas pixel buffer (RGB565, 240x240) — lives for the program's
-    // lifetime, not on the stack.
-    static lv_color_t canvasBuf_[SCREEN_W * SCREEN_H];
+    // Canvas pixel buffer (RGB565, SCREEN_W x SCREEN_H) — heap-allocated once
+    // in begin() and kept for the program's lifetime.
+    static lv_color_t *canvasBuf_;
 
     void drawHorizon(float rollDeg, float pitchDeg);
 };

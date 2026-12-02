@@ -1,9 +1,10 @@
 #include "horizon_ui.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "display_config.h"
 
-lv_color_t HorizonUI::canvasBuf_[SCREEN_W * SCREEN_H];
+lv_color_t *HorizonUI::canvasBuf_ = nullptr;
 
 // ---- Tuning constants -------------------------------------------------
 // Pixels the horizon shifts per degree of pitch: the screen shows about
@@ -27,6 +28,11 @@ static const uint16_t COLOR_BEZEL  = rgb565(0x00, 0x00, 0x00);  // outside disc
 static const uint16_t COLOR_MARKER = rgb565(0xFF, 0xD5, 0x00);  // fixed aircraft symbol
 
 void HorizonUI::begin(lv_obj_t *parent) {
+    // Heap, not static: a static 240x135 buffer (65 KB) overflows the classic
+    // ESP32's 124 KB static DRAM limit. Heap can use the rest of the RAM.
+    if (!canvasBuf_) {
+        canvasBuf_ = (lv_color_t *)malloc(sizeof(lv_color_t) * SCREEN_W * SCREEN_H);
+    }
     canvas_ = lv_canvas_create(parent);
     lv_canvas_set_buffer(canvas_, canvasBuf_, SCREEN_W, SCREEN_H, LV_IMG_CF_TRUE_COLOR);
     lv_obj_center(canvas_);
