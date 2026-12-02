@@ -49,7 +49,7 @@ static constexpr int LORA_TX_PIN = 21; // P1 header: ESP32 TX -> radio RX
 static constexpr uint32_t LORA_BAUD = 57600; // must match radio + FC port baud
 
 // ---- Instruments, in the order a tap steps through them ----------------
-enum Instrument : uint8_t { HORIZON, AIRSPEED, GROUNDSPEED, ALTITUDE, STATUS, INSTRUMENT_COUNT };
+enum Instrument : uint8_t { HORIZON, AIRSPEED, GROUNDSPEED, ALTITUDE, STATUS_PAGE, INSTRUMENT_COUNT };
 
 static HorizonUI horizon;
 static GaugeUI airspeed, groundspeed, altitude;
@@ -95,7 +95,7 @@ static void updateCurrent(const TelemetrySnapshot &d, bool link) {
         case AIRSPEED:    airspeed.update(d, link, alerts.overspeed);            break;
         case GROUNDSPEED: groundspeed.update(d, link);                           break;
         case ALTITUDE:    altitude.update(d, link, alerts.altitude);             break;
-        case STATUS:      status.update(d, link, settings);                      break;
+        case STATUS_PAGE:      status.update(d, link, settings);                      break;
     }
 }
 
@@ -188,7 +188,7 @@ void setup() {
     airspeed.begin(screens[AIRSPEED], airspeedConfig(settings));
     groundspeed.begin(screens[GROUNDSPEED], groundspeedConfig(settings));
     altitude.begin(screens[ALTITUDE], altitudeConfig(settings));
-    status.begin(screens[STATUS]);
+    status.begin(screens[STATUS_PAGE]);
     configScreen = newScreen();
     config.begin(configScreen, infoText);
 
