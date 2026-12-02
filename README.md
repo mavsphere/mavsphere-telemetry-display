@@ -24,7 +24,7 @@ pitot tube, will record a false maximum, so reset after pre-flight checks.
 
 T-Display: assumes the original ESP32 T-Display (ST7789 135x240, buttons on
 GPIO0 and GPIO35). The T-Display S3 needs different settings. The radio goes on
-GPIO27 (RX, from radio TX) and GPIO26 (TX, to radio RX). If the picture is
+GPIO25 (RX, from radio TX) and GPIO26 (TX, to radio RX). If the picture is
 upside down, set `DISPLAY_ROTATION` to 3 in `src/display_config.h`.
 
 ## Building

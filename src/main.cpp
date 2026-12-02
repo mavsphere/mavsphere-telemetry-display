@@ -29,7 +29,7 @@
 
 // ---- UART to the ground LoRa radio --------------------------------------
 #if defined(DISPLAY_TDISPLAY)
-static constexpr int LORA_RX_PIN = 27; // header pin: ESP32 RX <- radio TX
+static constexpr int LORA_RX_PIN = 25; // header pin: ESP32 RX <- radio TX
 static constexpr int LORA_TX_PIN = 26; // header pin: ESP32 TX -> radio RX
 #else
 static constexpr int LORA_RX_PIN = 20; // P1 header: ESP32 RX <- radio TX
