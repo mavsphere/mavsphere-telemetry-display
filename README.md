@@ -34,7 +34,9 @@ sent. Nothing here requests them.
 ## Sharing telemetry over Wi-Fi
 
 Copy `include/wifi_credentials.h.example` to `include/wifi_credentials.h` and
-edit it (it is git-ignored). Every unit must use the same values.
+edit it (it is git-ignored). Every unit must use the same values. Without that
+file the three Wi-Fi builds fail with "wifi_credentials.h: No such file";
+plain `pio run` builds only `instrument`, so it is not needed for that.
 
 | Build | Use |
 |---|---|
