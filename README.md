@@ -19,6 +19,7 @@ Part of the [MavSphere](https://github.com/mavsphere) project.
 - **Dial ranges:** standard, fixed or auto-ranging.
 - **Alerts:** overspeed, altitude ceiling, minimum height, low battery (percent, volts or mAh used), GPS lost, weak radio signal and lost link. Shown on screen, on an optional WS2812 LED strip and on a buzzer or vibration motor.
 - **More pages:** vario with optional tones, flight summary and battery detail.
+- **Find a lost aircraft:** the last position is kept and saved, shown as distance and bearing, coordinates and a QR code that opens a map.
 - **Status page:** flight mode, armed state, battery, GPS fix and satellites, radio signal, climb rate, distance and bearing to home, flight time.
 - **Settings menu on the unit** (hold a button for 3 s): units, dial ranges, alerts, LED and screen brightness, protocol, radio baud rate, Wi-Fi info.
 - **Wi-Fi relay:** one unit with the radio becomes an access point and re-broadcasts the telemetry. Other displays, Mission Planner or QGroundControl listen on UDP 14550; any number of displays can instead listen to its ESP-NOW broadcast.
@@ -55,6 +56,10 @@ Vario, flight summary, battery and the newer pages on the T-Display:
 
 ![T-Display extra pages](docs/images/tdisplay-extra-pages.png)
 
+Finding a lost aircraft:
+
+![Find and map pages](docs/images/round-find.png)
+
 ## Hardware
 
 | Display | Chip | Notes |
@@ -67,6 +72,9 @@ display). Any serial MAVLink radio that gives you 3.3 V logic should work.
 Wiring, power and level-shifting notes are in [docs/hardware.md](docs/hardware.md).
 
 ## Quick start
+
+To flash a published release without installing anything, see
+[docs/releases.md](docs/releases.md). To build it yourself:
 
 You need [PlatformIO](https://platformio.org/) (VS Code extension or CLI).
 
@@ -111,6 +119,7 @@ alert SYS_STATUS and GPS_RAW_INT: set `SRx_EXT_STAT`). Details in [docs/usage.md
 - [Wi-Fi relay, web page and receivers](docs/wifi-relay.md)
 - [Raw GPS without a flight controller, and M10 setup](docs/gps-only.md)
 - [Protocols: MAVLink, NMEA, CRSF, LTM, S.Port](docs/protocols.md)
+- [Installing releases, and publishing them](docs/releases.md)
 - [Ideas and roadmap](docs/ideas.md)
 - [Development: code layout, simulator, host tests](docs/development.md)
 
@@ -121,8 +130,8 @@ and a T-Display relay build. The settings menu, LED strip, status page, web
 page and the GPS-only mode were verified in a PC build with simulated data.
 
 **Not yet tried on hardware:** CRSF, LTM and S.Port, ESP-NOW, the captive portal
-and `mavsphere.local`, the new alerts, buzzer and pages, auto-ranging, and the
-M10 setup script. If you hit something on real hardware, please open an issue.
+and `mavsphere.local`, the new alerts, buzzer and pages, auto-ranging, the find
+and map pages, and the M10 setup script. If you hit something on real hardware, please open an issue.
 
 ## Contributing
 

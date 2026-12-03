@@ -14,7 +14,7 @@ First run clones LVGL 8.3.11 and the MAVLink C library into `.deps/` and
 compiles LVGL (about 40 s). Needs `g++`, `gcc` and `git`.
 
 What it covers: MAVLink, NMEA (at 1, 5 and 10 Hz), CRSF, LTM and S.Port
-parsing, protocol detection, dial ranges, ESP-NOW packets, home distance and flight time,
+parsing, protocol detection, dial ranges, ESP-NOW packets, the lost-aircraft tracker, home distance and flight time,
 settings and saving, alert hysteresis, the settings menu driven with simulated
 button presses, LED strip output, screen brightness, the web routes and
 JSON, and GPS-only operation. It also saves screen captures (`.ppm`) and the

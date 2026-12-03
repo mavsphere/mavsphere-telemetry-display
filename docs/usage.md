@@ -9,7 +9,8 @@
 | Hold 3 s | Open the settings menu | Save and exit (round board) |
 
 Pages, in order: artificial horizon, airspeed, ground speed, altitude, status,
-vario, flight summary, battery. Turn **Extra pages** off to stop after status.
+vario, flight summary, battery, find, map. Turn **Extra pages** off to leave out
+vario, summary and battery.
 The choice is saved, so each unit restarts on its own page. Don't hold BOOT
 while powering up: that enters download mode.
 
@@ -24,7 +25,7 @@ In order: speed units (m/s, mph, km/h, knots), altitude units (m, ft), speed dia
 max, altitude dial max, overspeed alert, altitude alert, min height alert, low
 battery alert, low voltage alert, used mAh alert, weak signal alert, GPS lost
 alert, LED strip, buzzer / vibration, vario tones, screen brightness, extra
-pages, protocol ([protocols.md](protocols.md)), radio baud rate, reset max
+pages, auto find page, protocol ([protocols.md](protocols.md)), radio baud rate, reset max
 values, Wi-Fi and system info, save and exit. Settings are kept through power
 cycles. Relay builds can change the same settings from the web page.
 
@@ -81,6 +82,33 @@ draw about 0.5 A, so the brightest level is for daylight. For the buzzer see
 - **Vario:** climb rate on a tape of plus or minus 5 m/s, with height. Turn **Vario tones** on for beeps that quicken with climb (from 0.3 m/s) and a steady tone when sinking at 2 m/s or more.
 - **Flight summary:** time, maximum airspeed, ground speed and height, distance travelled, farthest from home, best climb and sink. Reset max values starts it again.
 - **Battery:** volts, charge, current, capacity used, lowest voltage, and cell count, weakest cell and temperature where sent. With ArduPilot, capacity used and cells come from BATTERY_STATUS.
+
+## Finding a lost aircraft
+
+| While the link is up | After a loss | Map code |
+|:--:|:--:|:--:|
+| ![](images/round-find-home.png) | ![](images/round-find-lost.png) | ![](images/round-map-lost.png) |
+
+**Find page, link up:** distance home and an arrow towards it. When the aircraft's
+heading is known the arrow is relative to its nose (marked **NOSE**): up means
+it is pointing home. From a bare GPS or S.Port that needs it to be moving;
+otherwise the arrow is a compass bearing (**N** up).
+
+**Find page, link lost:** where it was last seen, as distance and compass bearing
+**from home** (the point where it armed), with coordinates, height and how long
+ago. The display has no compass, so the arrow can't follow which way you face:
+north is always up. Use a compass or your phone to walk the bearing.
+
+**Map page:** a QR code of the same position. Point a phone camera at it to open
+it in Google Maps. Relay builds also show it as a link on the web page; opening
+the map itself needs mobile data, which a phone may only use once it has left the
+relay's network.
+
+- A loss counts if the aircraft was flying: armed, more than 50 m from home, or more than 15 m up. Switching it off beside you doesn't.
+- After 10 s without a link the find page comes up by itself, and goes away again if the link returns. Turn off with **Auto find page**.
+- The position is saved to flash as the link drops (and every 30 s or so in flight), so it survives switching the display off. It shows as **SAVED** until a new flight replaces it. Resetting the maximums does not erase it.
+- It is the last position **received**. The aircraft may have travelled further, particularly if the link dropped while it was high or fast.
+- It needs GPS position from the aircraft. With ArduPilot, home also needs GPS_RAW_INT (`SRx_EXT_STAT`).
 
 ## Status page
 

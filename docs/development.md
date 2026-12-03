@@ -13,6 +13,7 @@
 - `src/horizon_ui.*`, `src/gauge_ui.*`, `src/pages_ui.*` - drawing (LVGL)
 - `src/instrument_configs.h`, `src/ranges.*` - what each dial shows, and its ranges
 - `src/buzzer.*` - buzzer / vibration patterns
+- `src/lost.*`, `src/find_ui.*` - last-seen position, find and map pages
 - `src/espnow_*` - ESP-NOW packet format and receiver
 - `src/display_config.h` - screen size per display
 - `src/input.*` - touch and buttons: tap or press, and hold
@@ -21,6 +22,7 @@
 - `test/host/` - PC test harness and screenshot generator
 - `tools/telemetry_sim.py` - fake telemetry (any supported protocol) over UDP or a serial port
 - `tools/m10_setup.py` - configures a u-blox M10 GPS
+- `tools/package_firmware.py`, `.github/workflows/firmware.yml` - CI builds, releases and the browser flasher ([releases.md](releases.md))
 
 ## Adding a protocol
 
