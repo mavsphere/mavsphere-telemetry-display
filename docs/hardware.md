@@ -1,0 +1,49 @@
+# Hardware and wiring
+
+## Boards
+
+| Board | Radio pins | Notes |
+|---|---|---|
+| ESP32-2424S012 (ESP32-C3, round, touch) | GPIO20 (RX) from radio TX, GPIO21 (TX) to radio RX, via the 1.0 mm JST-SH P1 header | Debug serial runs over native USB, which leaves these pins free. P1 also has 3V3 |
+| LilyGo T-Display (original ESP32) | GPIO25 (RX), GPIO26 (TX) | LED strip data on GPIO27. Buttons on GPIO0 (A) and GPIO35 (B). The T-Display S3 needs different settings |
+| Plain ESP32 (`gateway` build) | GPIO16 (RX2) | Listens only; relays over Wi-Fi |
+
+Pin numbers come from published pinouts. If something doesn't match your unit,
+change them at the top of `src/main.cpp` (or `src/gateway_main.cpp`).
+
+## Power
+
+One supply can power both the display board and the ground radio, as long as
+you stay within what each can take. Most of these boards accept 5 V in (USB or
+a VIN pin) and regulate it down. Check the radio's supply voltage and current
+before powering it from the board's 3V3 pin.
+
+## UART logic level: the part to get right
+
+ESP32 GPIOs are **3.3 V only and not 5 V tolerant**. If your radio's TX line is
+a real 5 V logic output, wiring it straight to the ESP32's RX can damage the
+input; use a level shifter (or at minimum a voltage divider) on that line. If
+the datasheet says 3.3 V logic, wire directly. Many radios power from 5 V but
+use 3.3 V logic. Check yours.
+
+## Baud rate and silence
+
+Match these across the chain or you get silence, not garbled data (MAVLink's
+CRC drops mismatched packets):
+
+- the radio's UART baud rate (the module default is 57600)
+- the **Radio baud rate** setting on the display (default 57600)
+- the flight controller's `SERIALx_BAUD` for the port the air radio uses
+
+## Several displays from one radio
+
+One ground radio can feed several boards: wire its TX to all the boards' RX
+pins in parallel with a common ground. That is fine for short wires at these
+speeds. If a longer run is garbled, add a buffer chip. Or use the Wi-Fi relay
+instead, see [wifi-relay.md](wifi-relay.md).
+
+## LED strip
+
+An 8-LED WS2812 strip on GPIO27 for the T-Display builds. 8 LEDs at full white
+draw about 0.5 A, so use a proper supply and a common ground; a 330 ohm series
+resistor on the data line is good practice.
