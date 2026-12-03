@@ -8,6 +8,11 @@
 #include "ranges.h"
 #include "buzzer.h"
 #include "lost.h"
+#include "ota_image.h"
+#include "update_mode.h"
+#include "fw_id.h"
+#include <Update.h>
+#include <WiFi.h>
 #include "espnow_packet.h"
 #include "esp_now.h"
 #include "settings.h"
@@ -22,6 +27,7 @@
 
 uint32_t fake_ms = 1; int fake_pin[40]; int bl_duty = -1; std::map<std::string,double> nvs; std::map<std::string,std::string> strs; int wifi_clients = 1;
 std::vector<std::vector<uint32_t>> led_frames; int led_brightness = 0; uint16_t fb[240*240];
+int restarts = 0; std::string ap_name, ap_pass; HTTPUpload http_upload; std::function<void()> upload_handler; UpdateStub Update;
 HardwareSerial Serial, Serial1, Serial2; std::string air; int out_pin[40], out_edges[40];
 std::vector<std::vector<uint8_t>> espnow_air; esp_now_recv_cb_t espnow_cb = nullptr; std::string mdns_name; std::function<void()> not_found; TaskFunction_t captured_task; Req req; std::map<std::string,std::function<void()>> routes;
 void setup(); void loop();
@@ -221,6 +227,144 @@ static void lostTests() {
     { TelemetrySnapshot g; g.hdgDeg = 10; g.source = SRC_NMEA; g.groundspeedOk = true; g.groundspeedMps = 0.5f; CHECK(!headingUsable(g)); g.groundspeedMps = 8; CHECK(headingUsable(g)); }
 }
 
+// A minimal application image: header, app descriptor magic and build marker.
+static std::vector<uint8_t> image(const std::string &build, uint16_t chip, size_t size = 5000, size_t at = 3000) {
+    std::vector<uint8_t> v(size, 0x55); v[0] = 0xE9; v[12] = chip & 255; v[13] = chip >> 8;
+    v[32] = 0x32; v[33] = 0x54; v[34] = 0xCD; v[35] = 0xAB;
+    // a bare prefix first, as the checking code itself contains one
+    std::string decoy = std::string("MMVSFW1:") + '\0', m = "MVSFW1:" + build + ";";
+    std::copy(decoy.begin(), decoy.end(), v.begin() + 100);
+    if (!build.empty()) std::copy(m.begin(), m.end(), v.begin() + at);
+    return v;
+}
+static ImageVerdict judge(const std::vector<uint8_t> &v, const char *me, uint16_t chip, bool force = false, size_t chunk = 7) {
+    ImageCheck c; c.begin();
+    for (size_t i = 0; i < v.size(); i += chunk) c.feed(v.data() + i, std::min(chunk, v.size() - i));
+    return c.finish(me, chip, force);
+}
+static void otaTests() {
+    for (size_t chunk : {1, 7, 1436, 5000}) CHECK(judge(image("tdisplay_relay", 0), "tdisplay_relay", 0, false, chunk) == ImageVerdict::OK);
+    CHECK(judge(image("tdisplay", 0), "tdisplay_relay", 0) == ImageVerdict::OTHER_BUILD);
+    CHECK(judge(image("tdisplay", 0), "tdisplay_relay", 0, true) == ImageVerdict::OK);
+    CHECK(judge(image("instrument", 0), "tdisplay", 0, true) == ImageVerdict::WRONG_BOARD);     // force never crosses boards
+    CHECK(judge(image("instrument", 5), "tdisplay", 0, true) == ImageVerdict::WRONG_CHIP);
+    CHECK(judge(image("", 0), "tdisplay", 0, true) == ImageVerdict::NO_MARKER);                 // gateway, or too old
+    { auto v = image("instrument", 5); v[33] = 0; CHECK(judge(v, "instrument", 5) == ImageVerdict::NOT_APP); }   // a bootloader / full USB image
+    { std::vector<uint8_t> v(9000, 0xFF); CHECK(judge(v, "tdisplay", 0) == ImageVerdict::NOT_APP); }
+    { std::vector<uint8_t> v(10, 0xE9); CHECK(judge(v, "tdisplay", 0) == ImageVerdict::NOT_APP); }
+    CHECK(strstr(firmwareMarker(), "MVSFW1:" FW_BUILD_ID ";") != nullptr);
+    // password and lock settings
+    Settings s; CHECK(!s.apPass[0] && !s.webLock);
+    CHECK(!validApPass("1234567") && validApPass("12345678") && !validApPass("abc\tdefgh") && !validApPass(std::string(64, 'a').c_str()) && validApPass(std::string(63, 'a').c_str()));
+    settingsApply(s, "pw", "short"); CHECK(!s.apPass[0]); settingsApply(s, "pw", "my secret 1"); CHECK(!strcmp(s.apPass, "my secret 1"));
+    settingsApply(s, "pw", ""); CHECK(s.apPass[0]); CHECK(!settingsApply(s, "wl", "1")); CHECK(!s.webLock);      // not settable from the web
+    { Preferences p; s.webLock = 1; settingsSave(p, s); Settings r; settingsLoad(p, r); CHECK(r.webLock == 1 && !strcmp(r.apPass, "my secret 1")); }
+    settingsApply(s, "pwoff", "1"); CHECK(!s.apPass[0]);
+    { char buf[2000]; TelemetrySnapshot d; AlertState a; LastSeen l; strcpy(s.apPass, "topsecret99"); buildStateJson(buf, sizeof(buf), d, false, s, a, l);
+      CHECK(strstr(buf, "\"hp\":1") && !strstr(buf, "topsecret99")); }
+}
+
+static void upload(const std::vector<uint8_t> &v, bool force = false) {
+    req = Req(); if (force) req.args["force"] = "1";
+    http_upload.status = UPLOAD_FILE_START; http_upload.currentSize = 0; upload_handler();
+    for (size_t i = 0; i < v.size(); i += sizeof(http_upload.buf)) {
+        http_upload.status = UPLOAD_FILE_WRITE; http_upload.currentSize = std::min(sizeof(http_upload.buf), v.size() - i);
+        memcpy(http_upload.buf, v.data() + i, http_upload.currentSize); upload_handler();
+    }
+    http_upload.status = UPLOAD_FILE_END; upload_handler(); routes["POST /update"]();
+}
+
+// Start-up into update mode, through the real setup() and loop().
+static void updateModeTests(const char *tag) {
+    routes.clear(); nvs["upd"] = 1; restarts = 0; fake_pin[BTN_A] = fake_pin[BTN_B] = 1;
+    setup(); run(300);
+    CHECK(updateModeActive()); CHECK(nvs["upd"] == 0);                       // only once
+    CHECK(ap_name == "mavsphere-update"); CHECK(ap_pass.size() == 8 && ap_pass == updateModePassword());
+    CHECK(routes.count("POST /update") && routes.count("GET /update") && !routes.count("POST /api/set"));
+    char fn[64]; snprintf(fn, 64, "%supdate.ppm", tag); shot(fn);
+    req = Req(); routes["GET /update"](); CHECK(req.code == 200 && req.out.find("Firmware update") != std::string::npos);
+    req = Req(); not_found(); CHECK(req.code == 302 && req.location == "http://192.168.4.1/update");
+    req = Req(); routes["POST /update"](); CHECK(req.code == 400 && Update.ended == 0);        // no file
+    const std::string board = FW_BOARD, other = board == "tdisplay" ? "instrument" : "tdisplay";
+    upload(image(other, FW_CHIP_ID), true); CHECK(req.code == 400 && Update.ended == 0 && Update.aborted > 0);
+    upload(image(board + "_nope", FW_CHIP_ID)); CHECK(req.code == 400 && Update.ended == 0);
+    run(3000); CHECK(restarts == 0);
+    // an interrupted upload leaves the unit waiting
+    http_upload.status = UPLOAD_FILE_START; upload_handler(); http_upload.status = UPLOAD_FILE_ABORTED; upload_handler(); CHECK(Update.ended == 0);
+    auto good = image(FW_BUILD_ID, FW_CHIP_ID, 200000, 150000);
+    upload(good); CHECK(req.code == 200); CHECK(Update.ended == 1); CHECK(Update.data == good);
+    CHECK(restarts == 0); run(2500); CHECK(restarts > 0);                      // after the reply has gone
+    // a button press cancels; so does ten idle minutes
+    nvs["upd"] = 1; setup(); run(1500); restarts = 0; press(BTN_B, 200); CHECK(restarts > 0);
+    nvs["upd"] = 1; setup(); restarts = 0; fake_ms += 9 * 60 * 1000; run(100); CHECK(restarts == 0); fake_ms += 2 * 60 * 1000; run(100); CHECK(restarts > 0);
+}
+
+// Password, web lock and starting an update, from the menu on the unit.
+static void menuTests(const char *tag) {
+    char fn[64];
+#ifdef DISPLAY_TDISPLAY
+    auto next = [](int n) { for (int i = 0; i < n; i++) press(BTN_B, 200); };
+    auto change = [] { press(BTN_A, 200); };
+    auto leave = [] { press(BTN_B, 1700); };
+#else
+    auto next = [](int n) { for (int i = 0; i < n; i++) press(BTN_B, 1700); };
+    auto change = [] { press(BTN_B, 200); };
+    auto leave = [] { fake_pin[BTN_B] = 0; run(3300); fake_pin[BTN_B] = 1; run(300); };
+#endif
+    auto open = [] { fake_pin[BTN_B] = 0; run(3300); fake_pin[BTN_B] = 1; run(300); };
+    nmeaOn = false; feedOn = true; tele.armed = true; run(1000);
+    restarts = 0; nvs["upd"] = 0;
+    open();
+#ifdef RELAY_WIFI
+    CHECK(ap_pass.empty());                                                 // open unless asked for
+    next(22); change(); run(100);
+    CHECK(ap_pass == "12345678");                                           // 4012345678 mod 1e8
+    snprintf(fn,64,"%scfg_password.ppm",tag); shot(fn);
+    next(1); change(); snprintf(fn,64,"%scfg_lock.ppm",tag); shot(fn);
+    next(1);
+#else
+    next(22);                                                               // no network settings here
+#endif
+    change(); snprintf(fn,64,"%scfg_update.ppm",tag); shot(fn); CHECK(restarts == 0);   // asks again
+    change(); CHECK(restarts == 0 && nvs["upd"] == 0);                      // armed: refused
+    snprintf(fn,64,"%scfg_update_armed.ppm",tag); shot(fn);
+    leave();
+#ifdef RELAY_WIFI
+    CHECK(strs["pw"] == "12345678"); CHECK(nvs["wl"] == 1);
+    try { captured_task(nullptr); } catch (StopTask&) {}
+    req = Req(); routes["GET /api/state"](); CHECK(req.out.find("\"lk\":1") != std::string::npos && req.out.find("\"hp\":1") != std::string::npos);
+    CHECK(req.out.find("12345678") == std::string::npos);
+    const double units = nvs["su"];
+    req = Req(); req.args["su"] = "3"; req.args["pwoff"] = "1"; routes["POST /api/set"](); CHECK(req.code == 403);
+    req = Req(); routes["POST /api/resetmax"](); CHECK(req.code == 403);
+    run(300); CHECK(nvs["su"] == units && strs["pw"] == "12345678");
+    // unlock on the unit, then set a password of our own from the page
+    open(); next(23); change(); leave(); CHECK(nvs["wl"] == 0);
+    try { captured_task(nullptr); } catch (StopTask&) {}
+    req = Req(); req.args["pw"] = "short"; routes["POST /api/set"](); CHECK(req.code == 400);
+    req = Req(); req.args["pw"] = "field day 2026"; req.args["wl"] = "1"; routes["POST /api/set"](); CHECK(req.code == 200);
+    run(300); CHECK(ap_pass == "field day 2026" && strs["pw"] == "field day 2026" && nvs["wl"] == 0);
+    req = Req(); req.args["pw"] = ""; req.args["pwoff"] = "1"; routes["POST /api/set"](); run(300); CHECK(ap_pass.empty() && strs["pw"].empty());
+#endif
+    // disarmed: two presses restart into update mode, with settings saved
+    tele.armed = false; run(1000); restarts = 0;
+    open(); next(
+#ifdef RELAY_WIFI
+        24
+#else
+        22
+#endif
+    ); change(); CHECK(restarts == 0); next(1); next(
+#ifdef RELAY_WIFI
+        25
+#else
+        23
+#endif
+    ); change(); CHECK(restarts == 0);                                       // moving away forgets the first press
+    change(); CHECK(restarts == 1); CHECK(nvs["upd"] == 1);
+    leave(); nvs["upd"] = 0;
+}
+
 // A GPS module at 1, 5 and 10 Hz, climbing at 3 m/s with +/-0.3 m of noise.
 static void gpsRateTests() {
     for (int hz : {1, 5, 10}) {
@@ -294,7 +438,7 @@ static void espnowTests() {
 
 int main() {
     for (int i = 0; i < 40; i++) fake_pin[i] = 1;
-    protocolTests(); gpsRateTests(); rangeTests(); alertTests(); espnowTests(); lostTests();
+    protocolTests(); gpsRateTests(); rangeTests(); alertTests(); espnowTests(); lostTests(); otaTests();
     nvs.clear(); strs.clear();
 
     // ===== A: telemetry parsing =====
@@ -367,7 +511,7 @@ int main() {
     CHECK(nvs.count("su") == 0);                                           // nothing saved until exit
     press(BTN_A, 200);                                                      // change: m/s -> mph
     snprintf(fn,64,"%scfg_mph.ppm",tag); shot(fn);
-    // items: 0 speed, 1 alt units, 2 speed dial, 3 alt dial, 4 overspeed ... 12 LED ... 17 auto find, 18 protocol, 19 baud, 20 reset, 21 info
+    // items: 0 speed, 1 alt units, 2 speed dial, 3 alt dial, 4 overspeed ... 12 LED ... 17 auto find, 18 protocol, 19 baud, 20 reset, 21 info, 22 Wi-Fi password, 23 web lock, 24 update, 25 exit
 #ifdef DISPLAY_TDISPLAY
     auto next = [](int n) { for (int i = 0; i < n; i++) press(BTN_B, 200); };
     next(1); press(BTN_A, 200);                                             // alt unit -> ft
@@ -515,6 +659,8 @@ int main() {
 #ifdef RELAY_WIFI
     req = Req(); routes["GET /api/state"](); { FILE*f=fopen("state_gps.json","w"); fwrite(req.out.data(),1,req.out.size(),f); fclose(f); }
 #endif
+    menuTests(tag);
+    updateModeTests(tag);
     printf(fails ? "FAILURES: %d\n" : "ALL CHECKS PASSED\n", fails);
     return fails != 0;
 }

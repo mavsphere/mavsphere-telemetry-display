@@ -44,6 +44,23 @@ Needs a browser with Web Serial, such as Chrome or Edge on a computer.</p>
 """
 
 
+def check_update_image(env, path):
+    """The same tests the unit makes before installing a file over Wi-Fi."""
+    with open(path, "rb") as f:
+        data = f.read()
+    chip = {"ESP32": 0, "ESP32-C3": 5}[BUILDS[env][0]]
+    problems = []
+    if data[:1] != b"\xe9" or data[32:36] != (0xABCD5432).to_bytes(4, "little"):
+        problems.append("not an application image")
+    if int.from_bytes(data[12:14], "little") != chip:
+        problems.append("unexpected chip id")
+    if f"MVSFW1:{env};".encode() not in data:
+        problems.append("build marker missing")
+    if problems:
+        sys.exit(f"{env}: " + ", ".join(problems))
+    print(f"{env}: {len(data)} byte application, accepted for update over Wi-Fi")
+
+
 def collect(env, dist):
     out = subprocess.check_output(["pio", "project", "metadata", "-d", ROOT, "-e", env, "--json-output"])
     extra = json.loads(out)[env]["extra"]
@@ -52,6 +69,8 @@ def collect(env, dist):
                    os.path.join(ROOT, ".pio", "build", env, "firmware.bin")))
     if len(images) < 3:
         sys.exit(f"{env}: expected bootloader, partition table and application, got {images}")
+    if env != "gateway":  # it has no update mode
+        check_update_image(env, images[-1][1])
     target = os.path.join(dist, env)
     os.makedirs(target, exist_ok=True)
     parts = []
@@ -101,6 +120,13 @@ def site(dist, out, version):
         with open(os.path.join(release, name), "wb") as f:
             f.write(data)
         sums.append(f"{hashlib.sha256(data).hexdigest()}  {name}")
+        if env != "gateway":  # the application alone, for update over Wi-Fi
+            with open(os.path.join(folder, "firmware.bin"), "rb") as f:
+                app = f.read()
+            name = f"mavsphere-{env}-{version}-update.bin"
+            with open(os.path.join(release, name), "wb") as f:
+                f.write(app)
+            sums.append(f"{hashlib.sha256(app).hexdigest()}  {name}")
     options = "".join(f'<option value="{e}">{html.escape(BUILDS[e][1])}</option>' for e in found)
     with open(os.path.join(web, "index.html"), "w") as f:
         f.write(PAGE.format(version=html.escape(version), options=options, first=found[0]))

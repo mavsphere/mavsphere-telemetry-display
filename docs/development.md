@@ -19,6 +19,7 @@
 - `src/input.*` - touch and buttons: tap or press, and hold
 - `src/relay.*`, `src/wifi_source.*`, `src/wifi_config.h`, `src/gateway_main.cpp` - Wi-Fi relay, receiver, name, screenless gateway
 - `src/webui.*`, `src/state_json.*`, `src/web_page.h` - web page and its JSON on the relay unit
+- `src/update_mode.*`, `src/update_page.h`, `src/ota_image.*`, `src/fw_id.h` - update over Wi-Fi ([updating.md](updating.md)). A new build environment needs a matching id in `fw_id.h`, or CI rejects it
 - `test/host/` - PC test harness and screenshot generator
 - `tools/telemetry_sim.py` - fake telemetry (any supported protocol) over UDP or a serial port
 - `tools/m10_setup.py` - configures a u-blox M10 GPS

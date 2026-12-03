@@ -7,13 +7,34 @@ access point's network (192.168.4.0/24), and as an ESP-NOW broadcast.
 
 ## Joining
 
-The access point is **open: no password**, so there is nothing to type, but
-anyone in range can join, read the telemetry and (on the web page) change the
-unit's settings. Do not use it where that matters. Its name defaults to
+By default the access point is **open: no password**, so there is nothing to
+type, but anyone in range can join, read the telemetry and (on the web page)
+change the unit's settings. Its name defaults to
 `mavsphere-telemetry` and can be changed in the settings menu or on the web
 page; the access point restarts and everyone rejoins under the new name. The
 Wi-Fi & system info page in the menu shows the name, the address and how many
 devices are connected.
+
+## Password and settings lock
+
+Both are off by default, set per relay, and independent of each other.
+
+- **Password:** menu > **Wi-Fi password** makes a random 8-digit one and shows it (change it again to go back to open). To choose your own, 8 to 63 characters, use **New Wi-Fi password** on the web page; the info page in the menu shows it if it is 16 characters or fewer. The page never sends the password back.
+- **Web settings lock:** menu > **Web settings lock**. The web page becomes view-only.
+
+![Setting a password on the unit](images/tdisplay-wifi-password.png)
+
+The password protects joining the access point, and so the UDP stream and the
+web page. It does **not** protect the ESP-NOW broadcast, which anyone nearby can
+still read or imitate.
+
+If you forget your own password, the menu can remove it.
+
+With a password set:
+
+- ESP-NOW receivers work unchanged.
+- Wi-Fi receiver builds need it at build time: add `-DTELEMETRY_WIFI_PASS=\"your-password\"` to their `build_flags`. Release receiver files have no password and can't join.
+- The screenless `gateway` has no menu: the same build flag gives its network a password.
 
 ## Laptop ground station
 
@@ -25,7 +46,7 @@ you send comes back to the aircraft.
 
 `http://mavsphere.local/` or `http://192.168.4.1/` shows the live horizon and dials, the status table and a
 settings form (units, dial ranges, alerts, buzzer, brightness, protocol, radio
-baud, Wi-Fi name, reset max), including vario, flight summary and battery cards. It runs in its own task so a slow browser can't hold up the display or
+baud, Wi-Fi name and password, reset max), including vario, flight summary and battery cards. It runs in its own task so a slow browser can't hold up the display or
 the radio.
 
 <img src="images/web-flight-top.png" width="320">
@@ -45,7 +66,7 @@ many as you like) and leave the access point's few client slots free.
 - Set the relay's name at build time, as for the Wi-Fi receivers below. Packets carry a hash of it, so another team's relay is ignored. If two relays share a name, a receiver sticks to one until it goes quiet.
 - Everything is on 2.4 GHz channel 6.
 - Broadcasts are not acknowledged or retried, so an occasional packet is lost. The menu's info page counts received and missed packets.
-- The data is unencrypted and unauthenticated, like the open access point: anyone nearby can read it, or imitate your relay.
+- The data is unencrypted and unauthenticated, whether or not the access point has a password: anyone nearby can read it, or imitate your relay.
 - Range and latency have not yet been measured on real boards.
 
 ## Wi-Fi receiver builds

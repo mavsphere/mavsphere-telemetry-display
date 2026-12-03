@@ -6,10 +6,10 @@
 static const IPAddress BROADCAST_IP(192, 168, 4, 255);
 static const uint8_t BROADCAST_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
-void Relay::begin(const char *ssid, uint16_t port) {
+void Relay::begin(const char *ssid, uint16_t port, const char *pass) {
     port_ = port;
     WiFi.mode(WIFI_AP);
-    rename(ssid);
+    rename(ssid, pass);
     udp_.begin(port_);
     beginEspNow();
 }
@@ -28,10 +28,11 @@ void Relay::beginEspNow() {
     Serial.printf("[relay] ESP-NOW broadcast %s\n", espNow_ ? "on" : "FAILED");
 }
 
-void Relay::rename(const char *ssid) {
+void Relay::rename(const char *ssid, const char *pass) {
     nameHash_ = espnowNameHash(ssid);
-    bool ok = WiFi.softAP(ssid, nullptr, ESPNOW_CHANNEL);  // open network, fixed 2.4 GHz channel
-    Serial.printf("[relay] open softAP '%s' %s, IP %s\n", ssid, ok ? "started" : "FAILED",
+    bool secured = pass && pass[0];
+    bool ok = WiFi.softAP(ssid, secured ? pass : nullptr, ESPNOW_CHANNEL); // fixed 2.4 GHz channel
+    Serial.printf("[relay] %s softAP '%s' %s, IP %s\n", secured ? "WPA2" : "open", ssid, ok ? "started" : "FAILED",
                   WiFi.softAPIP().toString().c_str());
 }
 

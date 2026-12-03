@@ -22,6 +22,8 @@ Part of the [MavSphere](https://github.com/mavsphere) project.
 - **Find a lost aircraft:** the last position is kept and saved, shown as distance and bearing, coordinates and a QR code that opens a map.
 - **Status page:** flight mode, armed state, battery, GPS fix and satellites, radio signal, climb rate, distance and bearing to home, flight time.
 - **Settings menu on the unit** (hold a button for 3 s): units, dial ranges, alerts, LED and screen brightness, protocol, radio baud rate, Wi-Fi info.
+- **Update over Wi-Fi:** screen builds take new firmware from a browser, from a page the unit serves itself.
+- **Optional protection:** a Wi-Fi password and a lock on the web page's settings. Both off by default.
 - **Wi-Fi relay:** one unit with the radio becomes an access point and re-broadcasts the telemetry. Other displays, Mission Planner or QGroundControl listen on UDP 14550; any number of displays can instead listen to its ESP-NOW broadcast.
 - **Phone web page:** the relay serves a live dashboard and settings form at `http://mavsphere.local/` (or `192.168.4.1`), and phones are offered it on joining.
 - **Raw GPS mode:** no flight controller? Send a u-blox (or any NMEA) GPS module's output over the same radio and get ground speed, altitude and distance to the start point.
@@ -119,6 +121,7 @@ alert SYS_STATUS and GPS_RAW_INT: set `SRx_EXT_STAT`). Details in [docs/usage.md
 - [Wi-Fi relay, web page and receivers](docs/wifi-relay.md)
 - [Raw GPS without a flight controller, and M10 setup](docs/gps-only.md)
 - [Protocols: MAVLink, NMEA, CRSF, LTM, S.Port](docs/protocols.md)
+- [Updating over Wi-Fi](docs/updating.md)
 - [Installing releases, and publishing them](docs/releases.md)
 - [Ideas and roadmap](docs/ideas.md)
 - [Development: code layout, simulator, host tests](docs/development.md)
@@ -131,7 +134,7 @@ page and the GPS-only mode were verified in a PC build with simulated data.
 
 **Not yet tried on hardware:** CRSF, LTM and S.Port, ESP-NOW, the captive portal
 and `mavsphere.local`, the new alerts, buzzer and pages, auto-ranging, the find
-and map pages, and the M10 setup script. If you hit something on real hardware, please open an issue.
+and map pages, update over Wi-Fi, the Wi-Fi password and settings lock, and the M10 setup script. If you hit something on real hardware, please open an issue.
 
 ## Contributing
 

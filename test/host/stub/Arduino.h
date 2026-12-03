@@ -35,10 +35,11 @@ static inline void digitalWrite(int p,int v){if(p>=0&&p<40){if(out_pin[p]!=v)out
 static inline int digitalRead(int p){return fake_pin[p];}
 extern int bl_duty;
 static inline void ledcSetup(int,int,int){} static inline void ledcAttachPin(int,int){} static inline void ledcWrite(int,int d){bl_duty=d;}
-struct String{std::string s; String(const char*c=""):s(c){} String(const std::string&c):s(c){} const char*c_str()const{return s.c_str();} };
+struct String{std::string s; String(const char*c=""):s(c){} String(const std::string&c):s(c){} const char*c_str()const{return s.c_str();} size_t length()const{return s.size();} };
 inline String operator+(const String&a,const String&b){return String(a.s+b.s);}
 struct IPAddress{int a,b,c,d; IPAddress(int a=0,int b=0,int c=0,int d=0):a(a),b(b),c(c),d(d){} String toString()const{char t[32];snprintf(t,32,"%d.%d.%d.%d",a,b,c,d);return String(t);}};
-struct EspClass{uint32_t getFreeHeap(){return 187000;}}; static EspClass ESP;
+extern int restarts;
+struct EspClass{uint32_t getFreeHeap(){return 187000;} void restart(){restarts++;}}; static EspClass ESP;
 struct HardwareSerial{std::deque<uint8_t> q;
  uint32_t baud=0; bool invert=false;
  void begin(uint32_t b,int=0,int=-1,int=-1,bool inv=false){baud=b;invert=inv;} void end(){} void setRxBufferSize(int){} void updateBaudRate(uint32_t b){baud=b;}

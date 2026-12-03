@@ -78,7 +78,7 @@ jobs:
           path: release
       - run: >
           gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
-          --notes "Each .bin is a complete image to flash at address 0x0; doing so clears saved settings."
+          --notes "Files ending -update.bin are for the update over Wi-Fi and keep settings. The other .bin files are complete images to flash by USB at address 0x0, which clears saved settings."
         env:
           GH_TOKEN: ${{ github.token }}
 

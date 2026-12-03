@@ -20,6 +20,7 @@ constexpr uint8_t BAUD_DEFAULT = 3; // 57600, the LR868 radio's default
 // Name of the Wi-Fi network a relay unit creates (open, no password).
 #define DEFAULT_AP_NAME "mavsphere-telemetry"
 constexpr size_t AP_NAME_MAX = 32;
+constexpr size_t AP_PASS_MIN = 8, AP_PASS_MAX = 63; // WPA2 limits
 
 struct Settings {
     uint8_t speedUnit = SPD_MPS;
@@ -31,6 +32,8 @@ struct Settings {
     uint8_t screenLevel = 5;  // screen brightness 1 .. 5
     uint8_t baudIdx = BAUD_DEFAULT; // serial speed from the radio (index into BAUD_RATES)
     char apName[AP_NAME_MAX + 1] = DEFAULT_AP_NAME; // relay's Wi-Fi network name
+    char apPass[AP_PASS_MAX + 1] = ""; // "" = open network
+    uint8_t webLock = 0;       // 1 = the web page can look but not change; set on the unit only
     uint8_t protocol = SRC_NONE;  // SRC_NONE = detect automatically
     // Dial full scale in SI units: 0 = standard, RANGE_AUTO = grow with the maximum.
     float speedRange = 0;
@@ -94,6 +97,9 @@ uint8_t cycleBaud(uint8_t current, int dir);
 // Keeps letters, digits, space, '_', '.', '-' (max 32, no leading/trailing
 // space). Returns false if nothing usable is left.
 bool sanitizeApName(char *dst, const char *src);
+
+// True for a usable Wi-Fi password: 8 to 63 printable characters.
+bool validApPass(const char *pass);
 
 void settingsClamp(Settings &s);
 void settingsLoad(Preferences &p, Settings &s);

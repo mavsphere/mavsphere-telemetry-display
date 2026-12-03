@@ -62,8 +62,12 @@ button.sec{background:#33404f}
 <label>Protocol<select id="pr"><option value="0">Auto</option><option value="1">MAVLink</option><option value="2">NMEA GPS</option><option value="3">CRSF/ELRS</option><option value="4">LTM</option><option value="5">FrSky S.Port</option></select></label>
 <label>Radio baud rate<select id="bd"><option value="5">2400</option><option value="0">9600</option><option value="1">19200</option><option value="2">38400</option><option value="3">57600</option><option value="4">115200</option><option value="6">420000</option></select></label>
 <label>Wi-Fi name<input id="ap" maxlength="32"></label>
-<small>Wi-Fi network is open (no password). Changing its name drops everyone off it; rejoin by the new name. Baud must match the radio's serial port or GPS module.<br></small>
+<label>New Wi-Fi password<input id="pw" type="password" maxlength="63" autocomplete="new-password" placeholder="unchanged"></label>
+<label>Remove password<select id="pwoff"><option value="0">No</option><option value="1">Yes</option></select></label>
+<small id="pwstate"></small><br>
+<small>Changing the Wi-Fi name or password drops everyone off; rejoin with the new one. Passwords need 8 characters or more. Baud must match the radio's serial port or GPS module.<br></small>
 <small>Alert values use the units chosen above; 0 = off. Dial max: 0 = standard, -1 = auto.</small><br>
+<small id="locked" class="red" hidden>Settings are locked on the unit: its menu, Web settings lock.<br></small>
 <button id="apply">Apply</button><button id="rst" class="sec">Reset max</button><span id="msg"></span>
 </div>
 </main>
@@ -156,6 +160,8 @@ function render(){
  $('fs').innerHTML=row(s.armk?'Flight time':'Moving time',hms(s.flt))+row('Max airspeed',sp(s.masp))+row('Max ground speed',sp(s.mgs))+
   row('Max altitude',s.malt==null?'--':Math.round(s.malt*as)+' '+an)+row('Distance travelled',dist(s.trip,s.au))+row('Farthest from home',dist(s.far,s.au))+
   row('Best climb',s.mup==null?'--':(s.mup*cl[0]).toFixed(cl[2])+' '+cl[1])+row('Fastest sink',s.mdn==null?'--':(s.mdn*cl[0]).toFixed(cl[2])+' '+cl[1]);
+ $('locked').hidden=!s.lk;$('apply').disabled=$('rst').disabled=!!s.lk;
+ $('pwstate').textContent=s.hp?'A password is set.':'The network is open (no password).';
  find();
  if(!formInit){formInit=true;fill();}
 }
@@ -181,8 +187,10 @@ async function post(url,body){const r=await fetch(url,{method:'POST',headers:{'C
 $('apply').onclick=async()=>{
  const su=+$('su').value,au=+$('au').value,si=(id,k)=>{const v=+$(id).value;return v>0?(v/k).toFixed(3):v<0?-1:0};
  const p={su,au,os:si('os',SS[su]),aa:si('aa',AS[au]),mn:si('mn',AS[au]),sr:si('sr',SS[su]),ar:si('ar',AS[au])};
- for(const k of ['ba','led','scr','bd','ap','pr','lq','ga','bz','vb','xp','af','bv','mh'])p[k]=$(k).value;
- $('msg').textContent=(await post('/api/set',new URLSearchParams(p).toString()))?'Saved':'Failed';setTimeout(()=>$('msg').textContent='',2000);};
+ for(const k of ['ba','led','scr','bd','ap','pr','lq','ga','bz','vb','xp','af','bv','mh','pw','pwoff'])p[k]=$(k).value;
+ if(p.pw&&p.pw.length<8){$('msg').textContent='Password too short';return}
+ const ok=await post('/api/set',new URLSearchParams(p).toString());if(ok){$('pw').value='';$('pwoff').value=0}
+ $('msg').textContent=ok?'Saved':'Failed';setTimeout(()=>$('msg').textContent='',2000);};
 $('rst').onclick=async()=>{await post('/api/resetmax','');};
 $('su').onchange=$('au').onchange=fillUnits; // keep the numbers meaning the same speed or height
 async function tick(){

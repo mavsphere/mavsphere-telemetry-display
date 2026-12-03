@@ -10,10 +10,11 @@
 //   - ESP-NOW broadcast (any number of displays, with nothing to join)
 class Relay {
 public:
-    // Starts an open (no password) access point called ssid.
-    void begin(const char *ssid, uint16_t port);
-    // Restart the access point under a new name (clients rejoin by name).
-    void rename(const char *ssid);
+    // Starts an access point called ssid: open unless a password is given.
+    void begin(const char *ssid, uint16_t port, const char *pass = "");
+    // Restart the access point with a new name or password (clients rejoin).
+    // The ESP-NOW broadcast is not affected by the password.
+    void rename(const char *ssid, const char *pass = "");
 
     // Queue bytes for sending. Sent when the buffer fills or poll() sees 20 ms pass.
     void send(const uint8_t *data, size_t len);

@@ -20,6 +20,7 @@ struct ConfigOutcome {
     bool exit = false;      // leave the menu (settings should be saved)
     bool resetMax = false;  // "Reset max values" was chosen
     bool changed = false;   // a setting changed; apply it now
+    bool startUpdate = false; // "Firmware update" was confirmed
 };
 
 class ConfigUI {
@@ -30,6 +31,8 @@ public:
     ConfigOutcome handle(const InputEvent &ev, Settings &s);
     // Refresh live text (the info pages show changing values).
     void tick(const Settings &s);
+    // The update asked for can't start now: say why.
+    void refuseUpdate(const Settings &s, const char *why);
 
 private:
     void render(const Settings &s);
@@ -43,4 +46,6 @@ private:
     uint8_t item_ = 0;
     uint8_t infoPage_ = 0;
     uint32_t doneUntilMs_ = 0;
+    bool confirmUpdate_ = false;
+    const char *refusal_ = nullptr;
 };

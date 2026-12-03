@@ -20,9 +20,11 @@
 #include "leds.h"
 #include "backlight.h"
 #include "webui.h"
+#include "update_mode.h"
+#include "fw_id.h"
 
 #ifndef FW_VERSION
-#define FW_VERSION "1.3"
+#define FW_VERSION "1.4"
 #endif
 
 // ---- Telemetry source, chosen per build (see platformio.ini) ------------
@@ -175,8 +177,11 @@ static uint8_t nextPage(uint8_t p) {
 static void infoText(uint8_t page, char *buf, size_t n) {
     if (page == 0) {
 #if defined(RELAY_WIFI)
-        snprintf(buf, n, "Open Wi-Fi + ESP-NOW\n%s\nmavsphere.local\nor %s (%d joined)",
-                 settings.apName,
+        char net[64];
+        if (!settings.apPass[0])                 snprintf(net, sizeof(net), "Open Wi-Fi + ESP-NOW\n%s", settings.apName);
+        else if (strlen(settings.apPass) <= 16)  snprintf(net, sizeof(net), "%.24s\nPassword %s", settings.apName, settings.apPass);
+        else                                     snprintf(net, sizeof(net), "%.24s\nPassword set", settings.apName);
+        snprintf(buf, n, "%s\nmavsphere.local\nor %s (%d joined)", net,
                  WiFi.softAPIP().toString().c_str(), (int)WiFi.softAPgetStationNum());
 #elif defined(TELEMETRY_VIA_ESPNOW)
         snprintf(buf, n, "ESP-NOW receiver\nRelay: %s\nPackets %lu\nMissed %lu", TELEMETRY_WIFI_SSID,
@@ -194,7 +199,7 @@ static void infoText(uint8_t page, char *buf, size_t n) {
 #endif
     } else {
         uint32_t up = millis() / 1000;
-        snprintf(buf, n, "Firmware v%s\nBuilt %s\nUp %lu:%02lu:%02lu  heap %luK\nRadio link: %s", FW_VERSION, __DATE__,
+        snprintf(buf, n, "v%s " FW_BUILD_ID "\nBuilt %s\nUp %lu:%02lu:%02lu  heap %luK\nRadio link: %s", FW_VERSION, __DATE__,
                  (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60), (unsigned long)(up % 60),
                  (unsigned long)(ESP.getFreeHeap() / 1024), telemetry.isLinkAlive() ? "OK" : "none");
     }
@@ -204,16 +209,18 @@ static void saveSettings() { settingsSave(prefs, settings); }
 
 // What the hardware is currently running with (set at boot, updated by applyLive).
 static char appliedAp[AP_NAME_MAX + 1] = {0};
+static char appliedPass[AP_PASS_MAX + 1] = {0};
 
-// Brightness, protocol, baud rate and network name take effect straight away.
+// Brightness, protocol, baud rate, network name and password take effect straight away.
 static void applyLive() {
     backlightSet(settings.screenLevel);
     ledsSetLevel(settings.ledLevel);
     telemetry.configure(BAUD_RATES[settings.baudIdx], settings.protocol); // no-op if unchanged
 #if defined(RELAY_WIFI)
-    if (strcmp(appliedAp, settings.apName) != 0) {
+    if (strcmp(appliedAp, settings.apName) != 0 || strcmp(appliedPass, settings.apPass) != 0) {
         strcpy(appliedAp, settings.apName);
-        relay.rename(appliedAp);
+        strcpy(appliedPass, settings.apPass);
+        relay.rename(appliedAp, appliedPass);
     }
 #endif
 }
@@ -237,6 +244,12 @@ void setup() {
     prefs.begin("instrument", false);
     settingsLoad(prefs, settings);
     strcpy(appliedAp, settings.apName);
+    strcpy(appliedPass, settings.apPass);
+    Serial.println(firmwareMarker());
+    // Asked for from the menu: one start in update mode. Cleared at once, so
+    // anything going wrong there leads back to normal.
+    bool update = prefs.getUChar(UPDATE_REQUEST_KEY, 0) != 0;
+    if (update) prefs.putUChar(UPDATE_REQUEST_KEY, 0);
 
     tft.init();
     tft.setRotation(DISPLAY_ROTATION);
@@ -255,6 +268,12 @@ void setup() {
     dispDrv.flush_cb = dispFlush;
     dispDrv.draw_buf = &drawBuf;
     lv_disp_drv_register(&dispDrv);
+
+    if (update) {
+        inputBegin();
+        updateModeBegin(); // no instruments, radio or relay in this mode
+        return;
+    }
 
     for (int i = 0; i < INSTRUMENT_COUNT; i++) screens[i] = newScreen();
     horizon.begin(screens[HORIZON]);
@@ -289,7 +308,7 @@ void setup() {
 #else
     telemetry.begin(Serial1, BAUD_RATES[settings.baudIdx], LORA_RX_PIN, LORA_TX_PIN);
   #if defined(RELAY_WIFI)
-    relay.begin(settings.apName, TELEMETRY_WIFI_UDP_PORT);
+    relay.begin(settings.apName, TELEMETRY_WIFI_UDP_PORT, settings.apPass);
     telemetry.setTap(relayTap);
     webBegin();
   #endif
@@ -302,6 +321,11 @@ void setup() {
 }
 
 void loop() {
+    if (updateModeActive()) {
+        updateModeLoop();
+        return;
+    }
+
 #if defined(TELEMETRY_VIA_WIFI)
     wifiSource.poll(telemetry);
 #elif defined(TELEMETRY_VIA_ESPNOW)
@@ -325,6 +349,15 @@ void loop() {
             }
             if (out.resetMax) telemetry.resetMax();
             if (out.exit) closeConfig();
+            if (out.startUpdate) {
+                if (telemetry.isLinkAlive() && telemetry.data().armedKnown && telemetry.data().armed) {
+                    config.refuseUpdate(settings, "Disarm first");
+                } else {
+                    saveSettings();
+                    prefs.putUChar(UPDATE_REQUEST_KEY, 1);
+                    ESP.restart();
+                }
+            }
         } else if (ev.type == PressType::SHORT) {
             showInstrument(nextPage(current));
             prefs.putUChar("page", current);
@@ -338,13 +371,14 @@ void loop() {
 
     // Changes made from the web page.
     Settings fromWeb = settings;
-    if (webTakeSettings(fromWeb)) {
+    if (webTakeSettings(fromWeb) && !settings.webLock) {
+        fromWeb.webLock = settings.webLock; // only the unit can change this
         settings = fromWeb;
         applyLive();
         saveSettings();
         if (!inConfig && !pageShown(current)) showInstrument(HORIZON);
     }
-    if (webTakeResetMax()) telemetry.resetMax();
+    if (webTakeResetMax() && !settings.webLock) telemetry.resetMax();
 
     static uint32_t lastUiUpdate = 0;
     uint32_t now = millis();

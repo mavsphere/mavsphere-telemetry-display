@@ -1,6 +1,7 @@
 #include "config_ui.h"
 #include "display_config.h"
 #include "ranges.h"
+#include <esp_system.h>
 #include <math.h>
 #include <stdio.h>
 
@@ -8,7 +9,7 @@ enum ConfigItem : uint8_t {
     CI_SPEED, CI_ALT, CI_SPEEDRANGE, CI_ALTRANGE,
     CI_OVERSPEED, CI_ALTALERT, CI_MINHEIGHT, CI_BATT, CI_BATTV, CI_MAH, CI_SIGNAL, CI_GPSLOST,
     CI_LED, CI_BUZZER, CI_VARIOBEEP, CI_SCREEN, CI_PAGES, CI_AUTOFIND, CI_PROTOCOL, CI_BAUD,
-    CI_RESETMAX, CI_INFO, CI_EXIT, CI_COUNT
+    CI_RESETMAX, CI_INFO, CI_WIFIPASS, CI_WEBLOCK, CI_UPDATE, CI_EXIT, CI_COUNT
 };
 
 static const char *ITEM_NAMES[CI_COUNT] = {
@@ -16,7 +17,8 @@ static const char *ITEM_NAMES[CI_COUNT] = {
     "Overspeed alert", "Altitude alert", "Min height alert", "Low battery alert", "Low voltage alert",
     "Used mAh alert", "Weak signal alert", "GPS lost alert",
     "LED strip", "Buzzer / vibration", "Vario tones", "Screen brightness", "Extra pages", "Auto find page", "Protocol", "Radio baud rate",
-    "Reset max values", "Wi-Fi & system info", "Save & exit",
+    "Reset max values", "Wi-Fi & system info",
+    "Wi-Fi password", "Web settings lock", "Firmware update", "Save & exit",
 };
 
 // Pack voltages worth warning at, for 2S to 6S (3.3 to 3.7 V a cell).
@@ -26,6 +28,16 @@ static const float MAH_STEPS[] = {250, 500, 750, 1000, 1300, 1500, 1800, 2000, 2
 static constexpr float MIN_STEP_M = 5, MIN_MAX_M = 100, MIN_STEP_FT = 20, MIN_MAX_FT = 300;
 
 #define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
+
+// Only a relay has a network and a web page to protect.
+static bool shown(uint8_t item) {
+#if defined(RELAY_WIFI)
+    (void)item;
+    return true;
+#else
+    return item != CI_WIFIPASS && item != CI_WEBLOCK;
+#endif
+}
 
 // The highest overspeed / ceiling threshold the menu offers: the standard dial,
 // or a bigger fixed one.
@@ -85,6 +97,8 @@ void ConfigUI::open(const Settings &s) {
     item_ = 0;
     infoPage_ = 0;
     doneUntilMs_ = 0;
+    confirmUpdate_ = false;
+    refusal_ = nullptr;
     render(s);
 }
 
@@ -101,7 +115,13 @@ static void rangeText(char *buf, size_t n, float setting, const DialRange &r, co
 
 void ConfigUI::render(const Settings &s) {
     char buf[200];
-    snprintf(buf, sizeof(buf), "SETTINGS  %d/%d", item_ + 1, (int)CI_COUNT);
+    int position = 0, count = 0;
+    for (uint8_t i = 0; i < CI_COUNT; i++) {
+        if (!shown(i)) continue;
+        count++;
+        if (i <= item_) position++;
+    }
+    snprintf(buf, sizeof(buf), "SETTINGS  %d/%d", position, count);
     lv_label_set_text(lblTitle_, buf);
     lv_label_set_text(lblName_, ITEM_NAMES[item_]);
 
@@ -152,6 +172,10 @@ void ConfigUI::render(const Settings &s) {
         case CI_AUTOFIND:  snprintf(buf, sizeof(buf), s.autoFind ? "On" : "Off"); break;
         case CI_PROTOCOL:  snprintf(buf, sizeof(buf), "%s", sourceName(s.protocol)); break;
         case CI_BAUD:      snprintf(buf, sizeof(buf), "%lu", (unsigned long)BAUD_RATES[s.baudIdx]); break;
+        case CI_WIFIPASS:  // show a short one, so it can be typed into a phone
+            snprintf(buf, sizeof(buf), "%s", !s.apPass[0] ? "Off" : strlen(s.apPass) <= 10 ? s.apPass : "On"); break;
+        case CI_WEBLOCK:   snprintf(buf, sizeof(buf), s.webLock ? "Locked" : "Off"); break;
+        case CI_UPDATE:    snprintf(buf, sizeof(buf), "%s", refusal_ ? refusal_ : confirmUpdate_ ? "Press again" : "Start"); break;
         case CI_RESETMAX:
             snprintf(buf, sizeof(buf), millis() < doneUntilMs_ ? "Done" : "Press to reset");
             break;
@@ -180,7 +204,9 @@ ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
     }
 
     if (next) {
-        item_ = (item_ + 1) % CI_COUNT;
+        do { item_ = (item_ + 1) % CI_COUNT; } while (!shown(item_));
+        confirmUpdate_ = false;
+        refusal_ = nullptr;
         infoPage_ = 0;
     }
     if (dir != 0) {
@@ -253,12 +279,28 @@ ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
             case CI_INFO:
                 infoPage_ = (infoPage_ + 1) % CONFIG_INFO_PAGES;
                 break;
+            case CI_WIFIPASS: // a random one; the web page can set your own
+                if (s.apPass[0]) s.apPass[0] = 0;
+                else snprintf(s.apPass, sizeof(s.apPass), "%08lu", (unsigned long)(esp_random() % 100000000UL));
+                out.changed = true; break;
+            case CI_WEBLOCK:  s.webLock = !s.webLock; out.changed = true; break;
+            case CI_UPDATE:   // asks twice: it stops the instruments
+                refusal_ = nullptr;
+                if (confirmUpdate_) out.startUpdate = true;
+                confirmUpdate_ = !confirmUpdate_;
+                break;
             case CI_EXIT:
                 out.exit = true; break;
         }
     }
     render(s);
     return out;
+}
+
+void ConfigUI::refuseUpdate(const Settings &s, const char *why) {
+    refusal_ = why;
+    confirmUpdate_ = false;
+    render(s);
 }
 
 void ConfigUI::tick(const Settings &s) {

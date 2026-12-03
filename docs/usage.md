@@ -26,8 +26,13 @@ max, altitude dial max, overspeed alert, altitude alert, min height alert, low
 battery alert, low voltage alert, used mAh alert, weak signal alert, GPS lost
 alert, LED strip, buzzer / vibration, vario tones, screen brightness, extra
 pages, auto find page, protocol ([protocols.md](protocols.md)), radio baud rate, reset max
-values, Wi-Fi and system info, save and exit. Settings are kept through power
-cycles. Relay builds can change the same settings from the web page.
+values, Wi-Fi and system info, Wi-Fi password (relay builds), web settings lock
+(relay builds), firmware update, save and exit. Settings are kept through power
+cycles. Relay builds can change most of the same settings from the web page.
+
+- **Wi-Fi password:** change it to switch between an open network and a random 8-digit password, shown there. See [wifi-relay.md](wifi-relay.md).
+- **Web settings lock:** the web page still shows everything but can't change settings or reset maximums. Only the unit itself can lock or unlock.
+- **Firmware update:** press twice to restart into update mode. See [updating.md](updating.md).
 
 Airspeed, ground speed and altitude each show their highest value since
 power-up (or the last reset) as `MAX` text and an amber mark on the dial. A

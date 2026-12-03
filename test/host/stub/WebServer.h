@@ -8,8 +8,13 @@ typedef const char* PGM_P;
 struct Req{std::map<std::string,std::string> args; std::string out; int code=0; std::string type; std::string location;};
 extern Req req; extern std::map<std::string,std::function<void()>> routes;
 extern std::function<void()> not_found;
+enum HTTPUploadStatus{UPLOAD_FILE_START,UPLOAD_FILE_WRITE,UPLOAD_FILE_END,UPLOAD_FILE_ABORTED};
+struct HTTPUpload{HTTPUploadStatus status;size_t currentSize;uint8_t buf[1436];};
+extern HTTPUpload http_upload; extern std::function<void()> upload_handler;
 struct WebServer{WebServer(int){}
  void on(const char*u,int m,std::function<void()> f){routes[std::string(m==HTTP_POST?"POST ":"GET ")+u]=f;}
+ void on(const char*u,int m,std::function<void()> f,std::function<void()> up){on(u,m,f);upload_handler=up;}
+ HTTPUpload&upload(){return http_upload;}
  void onNotFound(std::function<void()> f){not_found=f;} void begin(){} void handleClient(){}
  void sendHeader(const char*k,const char*v){if(std::string(k)=="Location")req.location=v;}
  void sendHeader(const char*k,const String&v){sendHeader(k,v.c_str());}

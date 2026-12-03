@@ -14,7 +14,7 @@ void setup() {
     Serial.begin(115200);
     Serial2.setRxBufferSize(1024);
     Serial2.begin(LORA_BAUD, SERIAL_8N1, LORA_RX_PIN, -1); // listen only
-    relay.begin(TELEMETRY_WIFI_SSID, TELEMETRY_WIFI_UDP_PORT);
+    relay.begin(TELEMETRY_WIFI_SSID, TELEMETRY_WIFI_UDP_PORT, TELEMETRY_WIFI_PASS);
     Serial.println("Gateway running.");
 }
 

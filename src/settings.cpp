@@ -44,6 +44,14 @@ uint8_t cycleLink(uint8_t current, int dir) {
     return (uint8_t)cycleList(current, v, 7, dir);
 }
 
+bool validApPass(const char *pass) {
+    size_t n = 0;
+    for (; pass[n]; n++) {
+        if (n >= AP_PASS_MAX || pass[n] < 0x20 || pass[n] > 0x7E) return false;
+    }
+    return n >= AP_PASS_MIN;
+}
+
 bool sanitizeApName(char *dst, const char *src) {
     size_t n = 0;
     for (const char *c = src; *c && n < AP_NAME_MAX; c++) {
@@ -85,6 +93,9 @@ void settingsClamp(Settings &s) {
     if (s.varioBeep > 1) s.varioBeep = 0;
     if (s.extraPages > 1) s.extraPages = 1;
     if (s.autoFind > 1) s.autoFind = 1;
+    if (s.webLock > 1) s.webLock = 1;
+    s.apPass[AP_PASS_MAX] = 0;
+    if (s.apPass[0] && !validApPass(s.apPass)) s.apPass[0] = 0;
 }
 
 void settingsLoad(Preferences &p, Settings &s) {
@@ -113,6 +124,8 @@ void settingsLoad(Preferences &p, Settings &s) {
     s.varioBeep    = p.getUChar("vb", s.varioBeep);
     s.extraPages   = p.getUChar("xp", s.extraPages);
     s.autoFind     = p.getUChar("af", s.autoFind);
+    s.webLock      = p.getUChar("wl", s.webLock);
+    if (p.isKey("pw")) p.getString("pw", s.apPass, sizeof(s.apPass));
     settingsClamp(s);
 }
 
@@ -138,6 +151,8 @@ void settingsSave(Preferences &p, const Settings &s) {
     p.putUChar("vb", s.varioBeep);
     p.putUChar("xp", s.extraPages);
     p.putUChar("af", s.autoFind);
+    p.putUChar("wl", s.webLock);
+    p.putString("pw", s.apPass);
 }
 
 bool settingsApply(Settings &s, const char *key, const char *value) {
@@ -164,6 +179,12 @@ bool settingsApply(Settings &s, const char *key, const char *value) {
     else if (!strcmp(key, "bz"))  s.buzzer = (uint8_t)(i < 0 || i > 255 ? 255 : i);
     else if (!strcmp(key, "vb"))  s.varioBeep = (uint8_t)(i < 0 || i > 255 ? 255 : i);
     else if (!strcmp(key, "xp"))  s.extraPages = (uint8_t)(i < 0 || i > 255 ? 255 : i);
+    else if (!strcmp(key, "pw")) {
+        if (validApPass(value)) strcpy(s.apPass, value); // anything else changes nothing
+    }
+    else if (!strcmp(key, "pwoff")) {
+        if (i == 1) s.apPass[0] = 0;
+    }
     else if (!strcmp(key, "af"))  s.autoFind = (uint8_t)(i < 0 || i > 255 ? 255 : i);
     else return false;
     settingsClamp(s);

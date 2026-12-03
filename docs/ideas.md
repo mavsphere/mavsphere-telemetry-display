@@ -5,6 +5,7 @@ Nothing here is promised. It is where the project could go.
 **Near term**
 - Try CRSF, LTM, S.Port, ESP-NOW and the buzzer on real hardware.
 - Group the settings menu: it is a long list for a one-button unit.
+- Update over Wi-Fi: roll back automatically if a new version crashes; signed update files.
 
 **Hardware**
 - T-Display S3 and other ESP32-S3 round/rectangular screens.

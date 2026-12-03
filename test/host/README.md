@@ -17,7 +17,7 @@ What it covers: MAVLink, NMEA (at 1, 5 and 10 Hz), CRSF, LTM and S.Port
 parsing, protocol detection, dial ranges, ESP-NOW packets, the lost-aircraft tracker, home distance and flight time,
 settings and saving, alert hysteresis, the settings menu driven with simulated
 button presses, LED strip output, screen brightness, the web routes and
-JSON, and GPS-only operation. It also saves screen captures (`.ppm`) and the
+JSON, the Wi-Fi password and settings lock, update mode and which files it accepts, and GPS-only operation. It also saves screen captures (`.ppm`) and the
 state JSON into `build/<variant>/`.
 
 Each variant also gets a `g++ -std=gnu++11 -fsyntax-only` pass, since the ESP32

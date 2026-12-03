@@ -1,9 +1,12 @@
 #include "wifi_source.h"
+#include "wifi_config.h"
+
+static const char *password() { return sizeof(TELEMETRY_WIFI_PASS) > 1 ? TELEMETRY_WIFI_PASS : nullptr; }
 
 void WifiSource::begin(const char *ssid, uint16_t port) {
     ssid_ = ssid;
     WiFi.mode(WIFI_STA);
-    WiFi.begin(ssid_);
+    WiFi.begin(ssid_, password());
     udp_.begin(port);
 }
 
@@ -14,7 +17,7 @@ void WifiSource::poll(TelemetryLink &link) {
         if (now - lastAttemptMs_ > 5000) {
             lastAttemptMs_ = now;
             WiFi.disconnect();
-            WiFi.begin(ssid_);
+            WiFi.begin(ssid_, password());
         }
         return;
     }

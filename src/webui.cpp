@@ -40,11 +40,24 @@ static void handleState() {
     server.send(200, "application/json", json);
 }
 
+static bool locked() {
+    xSemaphoreTake(lock, portMAX_DELAY);
+    bool l = snapSettings.webLock;
+    xSemaphoreGive(lock);
+    if (l) server.send(403, "text/plain", "Settings are locked on the unit");
+    return l;
+}
+
 static void handleSet() {
+    if (locked()) return;
+    if (server.hasArg("pw") && server.arg("pw").length() > 0 && !validApPass(server.arg("pw").c_str())) {
+        server.send(400, "text/plain", "The password needs 8 to 63 characters");
+        return;
+    }
     xSemaphoreTake(lock, portMAX_DELAY);
     Settings s = settingsPending ? pendingSettings : snapSettings;
     static const char *keys[] = {"su", "au", "os", "aa", "ba", "led", "scr", "bd", "ap", "pr",
-                                 "sr", "ar", "mn", "bv", "mh", "lq", "ga", "bz", "vb", "xp", "af"};
+                                 "sr", "ar", "mn", "bv", "mh", "lq", "ga", "bz", "vb", "xp", "af", "pw", "pwoff"};
     for (const char *k : keys) {
         if (server.hasArg(k)) settingsApply(s, k, server.arg(k).c_str());
     }
@@ -55,6 +68,7 @@ static void handleSet() {
 }
 
 static void handleResetMax() {
+    if (locked()) return;
     xSemaphoreTake(lock, portMAX_DELAY);
     resetPending = true;
     xSemaphoreGive(lock);
