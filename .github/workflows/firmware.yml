@@ -1,0 +1,105 @@
+name: firmware
+# Builds every environment on each push. A tag such as v1.3 (matching
+# FW_VERSION in src/main.cpp) also publishes a release and the browser flasher.
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [instrument, instrument_relay, instrument_wifi, instrument_espnow,
+              tdisplay, tdisplay_relay, tdisplay_wifi, tdisplay_espnow, gateway]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ matrix.env }}-${{ hashFiles('platformio.ini') }}
+      - run: pip install "platformio>=6.1,<7"
+      - run: pio run -e ${{ matrix.env }}
+      - run: python3 tools/package_firmware.py collect ${{ matrix.env }} dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.env }}
+          path: dist/
+          if-no-files-found: error
+
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: build-*
+          merge-multiple: true
+          path: dist
+      - name: Work out the version
+        id: version
+        run: |
+          fw=$(sed -n 's/^#define FW_VERSION "\(.*\)"$/\1/p' src/main.cpp)
+          test -n "$fw"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$fw" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match FW_VERSION $fw in src/main.cpp"
+            exit 1
+          fi
+          echo "fw=$fw" >> "$GITHUB_OUTPUT"
+      - run: python3 tools/package_firmware.py site dist out "${{ steps.version.outputs.fw }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: out/release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-flasher
+          path: out/web/
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release
+      - run: >
+          gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          --notes "Each .bin is a complete image to flash at address 0x0; doing so clears saved settings."
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Needs Pages switched on once: see docs/releases.md.
+  flasher:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-flasher
+          path: web
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deploy
+        uses: actions/deploy-pages@v4
