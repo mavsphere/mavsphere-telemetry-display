@@ -64,8 +64,8 @@ Wiring, power and level-shifting notes are in [docs/hardware.md](docs/hardware.m
 You need [PlatformIO](https://platformio.org/) (VS Code extension or CLI).
 
 ```sh
-git clone https://github.com/mavsphere/esp32-instruments
-cd esp32-instruments
+git clone https://github.com/mavsphere/mavsphere-telemetry-display
+cd mavsphere-telemetry-display
 
 # Round display, radio only:
 pio run -e instrument -t upload
