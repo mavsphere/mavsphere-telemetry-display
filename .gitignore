@@ -6,3 +6,5 @@
 .pio/
 build/
 secrets.h
+test/host/.deps/
+test/host/build/

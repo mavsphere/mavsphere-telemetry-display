@@ -1,0 +1,45 @@
+#!/bin/sh
+# Host-side test of the real firmware code (UI, MAVLink/NMEA, settings, alerts,
+# LEDs, web page) on a PC, using stubs for the ESP32/Arduino parts.
+# Usage: test/host/run.sh [variant ...]     (default: all variants)
+# Variants: tdisplay_relay round_relay tdisplay_wifi plain
+# Needs: g++, gcc, git, make-style shell tools. First run fetches LVGL and MAVLink.
+set -e
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/../.." && pwd)
+DEPS="$HERE/.deps"; BUILD="$HERE/build"
+mkdir -p "$DEPS" "$BUILD"
+
+# --- dependencies (versions match platformio.ini) ---
+[ -d "$DEPS/lvgl" ] || git clone -q --depth 1 --branch v8.3.11 https://github.com/lvgl/lvgl.git "$DEPS/lvgl"
+[ -d "$DEPS/mavlink" ] || git clone -q --depth 1 https://github.com/mavlink/c_library_v2.git "$DEPS/mavlink"
+
+CFLAGS_LV="-DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -I$HERE/stub -I$ROOT/include -I$DEPS/lvgl -w -O1"
+if [ ! -f "$BUILD/lvgl.done" ]; then
+  echo "Compiling LVGL (once)..."
+  mkdir -p "$BUILD/lvobj"
+  cd "$DEPS/lvgl"
+  xargs -P 8 -I{} sh -c 'o="$2/$(echo "$1" | sed "s#/#_#g").o"; gcc -c $3 "$1" -o "$o"' _ {} "$BUILD/lvobj" "$CFLAGS_LV" < "$HERE/lvfiles.txt"
+  touch "$BUILD/lvgl.done"
+fi
+
+build_run() { # name, flags...
+  name=$1; shift
+  out="$BUILD/$name"; mkdir -p "$out"
+  echo "== $name"
+  g++ -std=gnu++17 -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -I"$HERE/stub" -I"$ROOT/include" -I"$ROOT/src" \
+      -I"$DEPS/lvgl" -I"$DEPS/mavlink" -w "$@" "$HERE/test_main.cpp" \
+      $(ls "$ROOT"/src/*.cpp | grep -v gateway_main) "$BUILD"/lvobj/*.o -o "$out/test"
+  (cd "$out" && ./test | tail -n 40)
+}
+
+ALL="tdisplay_relay round_relay tdisplay_wifi plain"
+for v in ${@:-$ALL}; do
+  case $v in
+    tdisplay_relay) build_run $v -DDISPLAY_TDISPLAY=1 -DRELAY_WIFI=1 -DLED_PIN=27 -DLED_COUNT=8 -DTFT_BL=4 ;;
+    round_relay)    build_run $v -DRELAY_WIFI=1 -DTFT_BL=3 ;;
+    tdisplay_wifi)  build_run $v -DDISPLAY_TDISPLAY=1 -DTELEMETRY_VIA_WIFI=1 -DLED_PIN=27 -DLED_COUNT=8 -DTFT_BL=4 ;;
+    plain)          build_run $v -DTFT_BL=3 ;;
+    *) echo "unknown variant $v"; exit 2 ;;
+  esac
+done

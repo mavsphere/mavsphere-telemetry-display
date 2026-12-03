@@ -6,7 +6,6 @@ Nothing here is promised. It is where the project could go.
 - Make the dial ranges (max speed, max altitude) menu items instead of build-time constants.
 - A larger flash partition (`huge_app.csv`): the T-Display relay build uses about 90% of the default app partition.
 - Alert for link quality (radio RSSI) and GPS fix loss.
-- A host-side test harness in the repo (currently the author's local).
 
 **Hardware**
 - T-Display S3 and other ESP32-S3 round/rectangular screens.

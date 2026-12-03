@@ -102,7 +102,7 @@ alert SYS_STATUS and GPS_RAW_INT: set `SRx_EXT_STAT`). Details in [docs/usage.md
 - [Wi-Fi relay, web page and receivers](docs/wifi-relay.md)
 - [Raw GPS without a flight controller](docs/gps-only.md)
 - [Ideas and roadmap](docs/ideas.md)
-- [Development: code layout, simulator, testing](docs/development.md)
+- [Development: code layout, simulator, host tests](docs/development.md)
 
 ## Status
 

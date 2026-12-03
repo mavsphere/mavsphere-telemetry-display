@@ -14,6 +14,7 @@
 - `src/input.*` - touch and buttons: tap or press, and hold
 - `src/relay.*`, `src/wifi_source.*`, `src/wifi_config.h`, `src/gateway_main.cpp` - Wi-Fi relay, receiver, name, screenless gateway
 - `src/webui.*`, `src/state_json.*`, `src/web_page.h` - web page and its JSON on the relay unit
+- `test/host/` - PC test harness and screenshot generator
 - `tools/telemetry_sim.py` - fake MAVLink or NMEA over UDP or a serial port
 
 ## Things to know
@@ -32,6 +33,14 @@ display without an aircraft. See [wifi-relay.md](wifi-relay.md).
 
 ## Screenshots
 
-The images in `docs/images` were produced by running the real UI code and web
-page on a PC with a framebuffer stub and simulated telemetry (the harness
-itself isn't in this repository yet).
+The images in `docs/images` are produced by running the real UI code and web
+page on a PC with a framebuffer stub and simulated telemetry. Regenerate them
+with `test/host/run.sh tdisplay_relay round_relay` then
+`python3 test/host/screenshots.py` (see `test/host/README.md`).
+
+## Tests
+
+`test/host/run.sh` builds and runs the firmware logic on a PC (parsers,
+settings, alerts, menu, LEDs, web routes, GPS-only mode) for four build
+variants, and a GitHub Actions workflow runs it on every push. It does not
+replace testing on the boards.

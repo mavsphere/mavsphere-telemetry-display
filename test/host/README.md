@@ -1,0 +1,33 @@
+# Host tests
+
+Runs the real firmware code (screens, MAVLink and NMEA decoding, settings,
+alerts, LED patterns, web page and its JSON) on a PC, with stubs standing in for
+the ESP32 and Arduino parts. LVGL is compiled for real and draws into a
+framebuffer, so the screens can be checked pixel for pixel.
+
+```sh
+test/host/run.sh                    # all four variants
+test/host/run.sh tdisplay_relay     # just one
+```
+
+First run clones LVGL 8.3.11 and the MAVLink C library into `.deps/` and
+compiles LVGL (about 40 s). Needs `g++`, `gcc` and `git`.
+
+What it covers: MAVLink and NMEA parsing, home distance and flight time,
+settings and saving, alert hysteresis, the settings menu driven with simulated
+button presses, LED strip output, screen brightness, the web routes and
+JSON, and GPS-only operation. It also saves screen captures (`.ppm`) and the
+state JSON into `build/<variant>/`.
+
+## Regenerating the documentation images
+
+```sh
+pip install pillow numpy
+test/host/run.sh tdisplay_relay round_relay
+python3 test/host/screenshots.py       # writes docs/images (web page images need Chrome)
+```
+
+## Notes
+
+- The stubs in `stub/` are minimal and only implement what the firmware calls. They do not model timing or hardware faults, so this does not replace a test on the real boards.
+- When you add a function the firmware calls from a new Arduino or ESP32 API, add it to the stubs.
