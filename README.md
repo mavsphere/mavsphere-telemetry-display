@@ -1,8 +1,9 @@
 # MavSphere Telemetry Display
 
 Small ESP32 flight instruments for RC aircraft, rovers and boats. They take
-MAVLink from a telemetry radio (or raw NMEA from a plain GPS module) and show an
-artificial horizon, airspeed, ground speed, altitude and a status page on a
+telemetry from a radio or receiver (MAVLink, CRSF/ELRS, LTM, FrSky S.Port, or raw
+NMEA from a plain GPS module) and show an artificial horizon, airspeed, ground
+speed, altitude, status, vario, flight summary and battery pages on a
 tiny round or rectangular screen you can wear, clip to a transmitter or
 stick on a goggle strap. A unit can also relay what it hears over Wi-Fi, so a
 laptop with Mission Planner, a phone browser, or more displays can join.
@@ -15,14 +16,16 @@ Part of the [MavSphere](https://github.com/mavsphere) project.
 
 - **Instruments:** artificial horizon, airspeed, ground speed, altitude (height above the arm point) and a status page. Each dial remembers its maximum.
 - **Units:** m/s, mph, km/h or knots; metres or feet. Changed on the unit.
-- **Alerts:** overspeed, altitude ceiling and low battery turn the number red and flash an optional WS2812 LED strip. A lost link is flagged too.
+- **Dial ranges:** standard, fixed or auto-ranging.
+- **Alerts:** overspeed, altitude ceiling, minimum height, low battery (percent, volts or mAh used), GPS lost, weak radio signal and lost link. Shown on screen, on an optional WS2812 LED strip and on a buzzer or vibration motor.
+- **More pages:** vario with optional tones, flight summary and battery detail.
 - **Status page:** flight mode, armed state, battery, GPS fix and satellites, radio signal, climb rate, distance and bearing to home, flight time.
-- **Settings menu on the unit** (hold a button for 3 s): units, alert limits, LED and screen brightness, radio baud rate, Wi-Fi info.
-- **Wi-Fi relay:** one unit with the radio becomes an access point and re-broadcasts the telemetry. Other displays, Mission Planner or QGroundControl listen on UDP 14550.
-- **Phone web page:** the relay serves a live dashboard and settings form at `http://192.168.4.1/`.
+- **Settings menu on the unit** (hold a button for 3 s): units, dial ranges, alerts, LED and screen brightness, protocol, radio baud rate, Wi-Fi info.
+- **Wi-Fi relay:** one unit with the radio becomes an access point and re-broadcasts the telemetry. Other displays, Mission Planner or QGroundControl listen on UDP 14550; any number of displays can instead listen to its ESP-NOW broadcast.
+- **Phone web page:** the relay serves a live dashboard and settings form at `http://mavsphere.local/` (or `192.168.4.1`), and phones are offered it on joining.
 - **Raw GPS mode:** no flight controller? Send a u-blox (or any NMEA) GPS module's output over the same radio and get ground speed, altitude and distance to the start point.
 
-Both MAVLink and NMEA are detected automatically. Nothing to switch.
+The protocol is detected automatically (S.Port has to be selected). See [docs/protocols.md](docs/protocols.md).
 
 ## Screenshots
 
@@ -47,6 +50,10 @@ GPS-only view on the round display (airspeed has no data, ground speed and altit
 ![Round display, GPS only](docs/images/round-gps-only.png)
 
 *The screenshots are rendered by the real firmware UI code on a PC with simulated telemetry, so they match what the hardware draws.*
+
+Vario, flight summary, battery and the newer pages on the T-Display:
+
+![T-Display extra pages](docs/images/tdisplay-extra-pages.png)
 
 ## Hardware
 
@@ -81,9 +88,11 @@ Environments (pick the one for your board and role):
 | `instrument` | round | Wired to the radio only |
 | `instrument_relay` | round | Wired to the radio, plus Wi-Fi access point and web page |
 | `instrument_wifi` | round | No radio: joins the relay's Wi-Fi and receives |
+| `instrument_espnow` | round | No radio: receives the relay's ESP-NOW broadcast |
 | `tdisplay` | T-Display | Wired to the radio only |
 | `tdisplay_relay` | T-Display | Wired to the radio, plus Wi-Fi access point and web page |
 | `tdisplay_wifi` | T-Display | No radio: joins the relay's Wi-Fi and receives |
+| `tdisplay_espnow` | T-Display | No radio: receives the relay's ESP-NOW broadcast |
 | `gateway` | none | Screenless relay on a plain ESP32 |
 
 Careful: the build must match the chip. The round board is an ESP32-C3 and the
@@ -100,7 +109,8 @@ alert SYS_STATUS and GPS_RAW_INT: set `SRx_EXT_STAT`). Details in [docs/usage.md
 - [Using it: controls, menu, alerts, status page](docs/usage.md)
 - [Hardware: wiring, power, multiple displays](docs/hardware.md)
 - [Wi-Fi relay, web page and receivers](docs/wifi-relay.md)
-- [Raw GPS without a flight controller](docs/gps-only.md)
+- [Raw GPS without a flight controller, and M10 setup](docs/gps-only.md)
+- [Protocols: MAVLink, NMEA, CRSF, LTM, S.Port](docs/protocols.md)
 - [Ideas and roadmap](docs/ideas.md)
 - [Development: code layout, simulator, host tests](docs/development.md)
 
@@ -108,8 +118,11 @@ alert SYS_STATUS and GPS_RAW_INT: set `SRx_EXT_STAT`). Details in [docs/usage.md
 
 Tested on real hardware: both displays, the LR868-F radio link, the Wi-Fi relay
 and a T-Display relay build. The settings menu, LED strip, status page, web
-page and the GPS-only mode were verified in a PC build with simulated data;
-if you hit something on real hardware, please open an issue.
+page and the GPS-only mode were verified in a PC build with simulated data.
+
+**Not yet tried on hardware:** CRSF, LTM and S.Port, ESP-NOW, the captive portal
+and `mavsphere.local`, the new alerts, buzzer and pages, auto-ranging, and the
+M10 setup script. If you hit something on real hardware, please open an issue.
 
 ## Contributing
 

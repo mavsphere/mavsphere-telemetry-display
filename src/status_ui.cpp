@@ -1,6 +1,6 @@
 #include "status_ui.h"
 #include "display_config.h"
-#include "modes.h"
+#include "format.h"
 #include <stdio.h>
 
 // LVGL recolor: "#rrggbb text#" colours that text.
@@ -38,9 +38,9 @@ static const char *gpsFixName(uint8_t f) {
     }
 }
 
-void StatusUI::update(const TelemetrySnapshot &d, bool linkAlive, const Settings &s) {
+void StatusUI::update(const TelemetrySnapshot &d, bool linkAlive, const Settings &s, const AlertState &a) {
     char text[320];
-    char mode[16], line[64];
+    char line[64];
     int n = 0;
 
     if (!linkAlive) {
@@ -49,40 +49,43 @@ void StatusUI::update(const TelemetrySnapshot &d, bool linkAlive, const Settings
         return;
     }
 
-    bool gpsOnly = d.nmeaOk && !d.heartbeatOk;
+    bool gpsOnly = d.source == SRC_NMEA && !d.heartbeatOk;
 
     // Mode and arming (a bare GPS module has neither)
     if (gpsOnly) {
         n += snprintf(text + n, sizeof(text) - n, AMBER "GPS ONLY" END "  no autopilot\n");
+    } else if (d.modeText[0]) {
+        n += snprintf(text + n, sizeof(text) - n, "MODE %s  %s\n", d.modeText,
+                      !d.armedKnown ? "" : d.armed ? GREEN "ARMED" END : AMBER "DISARMED" END);
     } else {
-        flightModeName(d.mavType, d.customMode, mode, sizeof(mode));
-        n += snprintf(text + n, sizeof(text) - n, "MODE %s  %s\n", mode,
-                      d.armed ? GREEN "ARMED" END : AMBER "DISARMED" END);
+        n += snprintf(text + n, sizeof(text) - n, "%s\n", sourceName(d.source));
     }
 
     // Battery
     if (d.sysOk && !isnan(d.battV)) {
         char pct[12] = "";
         if (d.battPct >= 0) snprintf(pct, sizeof(pct), " %d%%", d.battPct);
-        bool low = d.battPct >= 0 && s.battAlertPct > 0 && d.battPct < s.battAlertPct;
         snprintf(line, sizeof(line), "%.1fV%s", d.battV, pct);
-        n += snprintf(text + n, sizeof(text) - n, "BATT %s%s%s\n", low ? RED : "", line, low ? END : "");
+        n += snprintf(text + n, sizeof(text) - n, "BATT %s%s%s\n", a.battery ? RED : "", line, a.battery ? END : "");
     } else {
         n += snprintf(text + n, sizeof(text) - n, "BATT --\n");
     }
 
     // GPS
-    if (d.gpsOk || (gpsOnly && d.lastGpsMs != 0)) {
+    if (a.gpsLost) {
+        n += snprintf(text + n, sizeof(text) - n, RED "GPS LOST" END "\n");
+    } else if (d.gpsOk || (gpsOnly && d.haveGps)) {
         if (d.sats != 255) n += snprintf(text + n, sizeof(text) - n, "GPS %s  %u sat\n", gpsFixName(d.gpsFix), d.sats);
         else               n += snprintf(text + n, sizeof(text) - n, "GPS %s\n", gpsFixName(d.gpsFix));
     } else {
         n += snprintf(text + n, sizeof(text) - n, "GPS --\n");
     }
 
-    // Radio link quality (0..254 -> percent)
-    if (d.radioOk) {
-        n += snprintf(text + n, sizeof(text) - n, "RADIO %d%%  REM %d%%\n",
-                      d.rssi * 100 / 254, d.remRssi * 100 / 254);
+    // Radio link quality
+    if (d.radioOk && d.rssiPct >= 0) {
+        if (d.remRssiPct >= 0) snprintf(line, sizeof(line), "RADIO %d%%  REM %d%%", d.rssiPct, d.remRssiPct);
+        else                   snprintf(line, sizeof(line), "RADIO %d%%", d.rssiPct);
+        n += snprintf(text + n, sizeof(text) - n, "%s%s%s\n", a.linkWeak ? RED : "", line, a.linkWeak ? END : "");
     } else {
         n += snprintf(text + n, sizeof(text) - n, "RADIO --\n");
     }
@@ -98,21 +101,14 @@ void StatusUI::update(const TelemetrySnapshot &d, bool linkAlive, const Settings
     // Distance and bearing to home (direction from the aircraft, true north)
     if (d.homeSet && !isnan(d.homeDistM)) {
         char dist[16];
-        float v = d.homeDistM * altScale(s.altUnit);
-        if (s.altUnit == ALT_FT) {
-            if (v >= 5280) snprintf(dist, sizeof(dist), "%.2f mi", v / 5280.0f);
-            else           snprintf(dist, sizeof(dist), "%.0f ft", v);
-        } else {
-            if (v >= 1000) snprintf(dist, sizeof(dist), "%.1f km", v / 1000.0f);
-            else           snprintf(dist, sizeof(dist), "%.0f m", v);
-        }
+        formatDistance(dist, sizeof(dist), d.homeDistM, s.altUnit);
         n += snprintf(text + n, sizeof(text) - n, "HOME %s  %03.0f\xC2\xB0\n", dist, d.homeBearingDeg);
     } else {
         n += snprintf(text + n, sizeof(text) - n, "HOME --\n");
     }
 
-    // Time since arming
-    if (gpsOnly) n += snprintf(text + n, sizeof(text) - n, "TIME --");
-    else n += snprintf(text + n, sizeof(text) - n, "TIME %02u:%02u", (unsigned)(d.flightTimeS / 60), (unsigned)(d.flightTimeS % 60));
+    // Time since arming, or time moving if the source can't say
+    n += snprintf(text + n, sizeof(text) - n, "%s %02u:%02u", d.armedKnown ? "TIME" : "MOVING",
+                  (unsigned)(d.flightTimeS / 60), (unsigned)(d.flightTimeS % 60));
     lv_label_set_text(label_, text);
 }

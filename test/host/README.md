@@ -1,23 +1,27 @@
 # Host tests
 
-Runs the real firmware code (screens, MAVLink and NMEA decoding, settings,
+Runs the real firmware code (screens, protocol decoding, settings,
 alerts, LED patterns, web page and its JSON) on a PC, with stubs standing in for
 the ESP32 and Arduino parts. LVGL is compiled for real and draws into a
 framebuffer, so the screens can be checked pixel for pixel.
 
 ```sh
-test/host/run.sh                    # all four variants
+test/host/run.sh                    # all five variants
 test/host/run.sh tdisplay_relay     # just one
 ```
 
 First run clones LVGL 8.3.11 and the MAVLink C library into `.deps/` and
 compiles LVGL (about 40 s). Needs `g++`, `gcc` and `git`.
 
-What it covers: MAVLink and NMEA parsing, home distance and flight time,
+What it covers: MAVLink, NMEA (at 1, 5 and 10 Hz), CRSF, LTM and S.Port
+parsing, protocol detection, dial ranges, ESP-NOW packets, home distance and flight time,
 settings and saving, alert hysteresis, the settings menu driven with simulated
 button presses, LED strip output, screen brightness, the web routes and
 JSON, and GPS-only operation. It also saves screen captures (`.ppm`) and the
 state JSON into `build/<variant>/`.
+
+Each variant also gets a `g++ -std=gnu++11 -fsyntax-only` pass, since the ESP32
+core builds with it. That is against the stubs, not the real ESP32 headers.
 
 ## Regenerating the documentation images
 

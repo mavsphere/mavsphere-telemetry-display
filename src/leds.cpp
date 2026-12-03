@@ -53,6 +53,10 @@ void ledsUpdate(const AlertState &a) {
         phase = (now / 125) % 2;
         frame = 10 + phase;
         colour = phase ? strip.Color(255, 0, 0) : 0;
+    } else if (a.minHeight) {
+        phase = (now / 125) % 2;
+        frame = 50 + phase;
+        colour = phase ? strip.Color(0, 0, 255) : 0;
     } else if (a.altitude) {
         phase = (now / 250) % 2;
         frame = 20 + phase;
@@ -61,6 +65,14 @@ void ledsUpdate(const AlertState &a) {
         phase = (now / 500) % 2;
         frame = 30 + phase;
         colour = phase ? strip.Color(255, 200, 0) : 0;
+    } else if (a.gpsLost) {
+        phase = (now / 500) % 2;
+        frame = 60 + phase;
+        colour = phase ? strip.Color(0, 255, 255) : 0;
+    } else if (a.linkWeak) {
+        phase = (now / 500) % 2;
+        frame = 70 + phase;
+        colour = phase ? strip.Color(255, 255, 255) : 0;
     } else if (a.linkLost) {
         halves = true;
         phase = (now / 500) % 2;

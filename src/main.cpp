@@ -3,11 +3,13 @@
 #include <TFT_eSPI.h>
 #include <Preferences.h>
 
-#include "mavlink_link.h"
+#include "telemetry_link.h"
 #include "horizon_ui.h"
 #include "gauge_ui.h"
 #include "status_ui.h"
 #include "config_ui.h"
+#include "pages_ui.h"
+#include "buzzer.h"
 #include "instrument_configs.h"
 #include "input.h"
 #include "display_config.h"
@@ -18,14 +20,18 @@
 #include "webui.h"
 
 #ifndef FW_VERSION
-#define FW_VERSION "1.1"
+#define FW_VERSION "1.2"
 #endif
 
 // ---- Telemetry source, chosen per build (see platformio.ini) ------------
 //   default           wired radio only
 //   RELAY_WIFI        wired radio, plus this unit relays it over Wi-Fi
 //   TELEMETRY_VIA_WIFI  no radio: receives the relay's stream over Wi-Fi
-#if defined(RELAY_WIFI) || defined(TELEMETRY_VIA_WIFI)
+//   TELEMETRY_VIA_ESPNOW  no radio: receives the relay's ESP-NOW broadcast
+#if defined(TELEMETRY_VIA_WIFI) || defined(TELEMETRY_VIA_ESPNOW)
+    #define TELEMETRY_RECEIVER 1
+#endif
+#if defined(RELAY_WIFI) || defined(TELEMETRY_RECEIVER)
     #include "wifi_config.h"
 #endif
 #if defined(RELAY_WIFI)
@@ -36,6 +42,10 @@
 #if defined(TELEMETRY_VIA_WIFI)
     #include "wifi_source.h"
     static WifiSource wifiSource;
+#endif
+#if defined(TELEMETRY_VIA_ESPNOW)
+    #include "espnow_source.h"
+    static EspNowSource espNowSource;
 #endif
 
 // ---- UART to the ground LoRa radio --------------------------------------
@@ -48,25 +58,34 @@ static constexpr int LORA_TX_PIN = 21; // P1 header: ESP32 TX -> radio RX
 #endif
 
 // ---- Instruments, in the order a tap steps through them ----------------
-enum Instrument : uint8_t { HORIZON, AIRSPEED, GROUNDSPEED, ALTITUDE, STATUS_PAGE, INSTRUMENT_COUNT };
+// The last three are the extra pages, which the settings menu can hide. Saved
+// by number, so new pages go on the end.
+enum Instrument : uint8_t {
+    HORIZON, AIRSPEED, GROUNDSPEED, ALTITUDE, STATUS_PAGE, VARIO_PAGE, SUMMARY_PAGE, BATTERY_PAGE, INSTRUMENT_COUNT
+};
+static constexpr uint8_t BASIC_PAGES = VARIO_PAGE;
 
 static HorizonUI horizon;
 static GaugeUI airspeed, groundspeed, altitude;
 static StatusUI status;
+static VarioUI vario;
+static SummaryUI summary;
+static BatteryUI battery;
+static lv_obj_t *banner; // alert name, over whichever page is showing
 static ConfigUI config;
 static lv_obj_t *screens[INSTRUMENT_COUNT];
 static lv_obj_t *configScreen;
 static uint8_t current = HORIZON;
 
 static bool inConfig = false;
-static Settings settings, settingsAtOpen;
+static Settings settings;
 static AlertState alerts;
 
 static Preferences prefs;
 static TFT_eSPI tft = TFT_eSPI();
 static lv_disp_draw_buf_t drawBuf;
 static lv_color_t lvBuf1[SCREEN_W * 30]; // partial LVGL render buffer (not the horizon canvas)
-static MavlinkLink mavlink;
+static TelemetryLink telemetry;
 
 static void dispFlush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *color_p) {
     uint32_t w = area->x2 - area->x1 + 1;
@@ -87,37 +106,64 @@ static lv_obj_t *newScreen() {
     return scr;
 }
 
-// Only the instrument on screen is redrawn.
+// The alert's name in a red tag. Placed where each layout has room.
+static void updateBanner() {
+    const char *text = inConfig ? nullptr : alertText(alerts);
+    if (!text) {
+        lv_obj_add_flag(banner, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_label_set_text(banner, text);
+    if (SCREEN_ROUND)                                   lv_obj_align(banner, LV_ALIGN_BOTTOM_MID, 0, -6);
+    else if (current >= AIRSPEED && current <= ALTITUDE) lv_obj_align(banner, LV_ALIGN_BOTTOM_LEFT, 18, -2);
+    else if (current == HORIZON)                        lv_obj_align(banner, LV_ALIGN_BOTTOM_MID, 0, -4);
+    else                                                lv_obj_align(banner, LV_ALIGN_TOP_RIGHT, -3, 3);
+    lv_obj_clear_flag(banner, LV_OBJ_FLAG_HIDDEN);
+}
+
+// Only the instrument on screen is redrawn. A dial is rebuilt first if its
+// range or unit has changed (settings, or auto-ranging).
 static void updateCurrent(const TelemetrySnapshot &d, bool link) {
     switch (current) {
         case HORIZON:     horizon.update(d, link, settings, alerts);             break;
-        case AIRSPEED:    airspeed.update(d, link, alerts.overspeed);            break;
-        case GROUNDSPEED: groundspeed.update(d, link);                           break;
-        case ALTITUDE:    altitude.update(d, link, alerts.altitude);             break;
-        case STATUS_PAGE:      status.update(d, link, settings);                      break;
+        case AIRSPEED:
+            airspeed.setConfig(airspeedConfig(settings, d));
+            airspeed.update(d, link, alerts.overspeed);
+            break;
+        case GROUNDSPEED:
+            groundspeed.setConfig(groundspeedConfig(settings, d));
+            groundspeed.update(d, link);
+            break;
+        case ALTITUDE:
+            altitude.setConfig(altitudeConfig(settings, d));
+            altitude.update(d, link, alerts.altitude || alerts.minHeight);
+            break;
+        case STATUS_PAGE:  status.update(d, link, settings, alerts);             break;
+        case VARIO_PAGE:   vario.update(d, link, settings);                      break;
+        case SUMMARY_PAGE: summary.update(d, link, settings);                    break;
+        case BATTERY_PAGE: battery.update(d, link, settings, alerts);            break;
     }
 }
 
 static void showInstrument(uint8_t index) {
     current = index;
-    updateCurrent(mavlink.data(), mavlink.isLinkAlive()); // draw before loading, so old values never flash up
+    updateCurrent(telemetry.data(), telemetry.isLinkAlive()); // draw before loading, so old values never flash up
+    updateBanner();
     lv_scr_load(screens[current]);
 }
 
-// The unit settings change the dials themselves, so they are rebuilt.
-static void rebuildGauges() {
-    airspeed.rebuild(airspeedConfig(settings));
-    groundspeed.rebuild(groundspeedConfig(settings));
-    altitude.rebuild(altitudeConfig(settings));
-}
+static uint8_t pageCount() { return settings.extraPages ? (uint8_t)INSTRUMENT_COUNT : BASIC_PAGES; }
 
 // Text for the "Wi-Fi & system info" pages of the settings menu.
 static void infoText(uint8_t page, char *buf, size_t n) {
     if (page == 0) {
 #if defined(RELAY_WIFI)
-        snprintf(buf, n, "Wi-Fi access point\nName: %s\nOpen (no password)\nhttp://%s (%d joined)",
+        snprintf(buf, n, "Open Wi-Fi + ESP-NOW\n%s\nmavsphere.local\nor %s (%d joined)",
                  settings.apName,
                  WiFi.softAPIP().toString().c_str(), (int)WiFi.softAPgetStationNum());
+#elif defined(TELEMETRY_VIA_ESPNOW)
+        snprintf(buf, n, "ESP-NOW receiver\nRelay: %s\nPackets %lu\nMissed %lu", TELEMETRY_WIFI_SSID,
+                 (unsigned long)espNowSource.packets(), (unsigned long)espNowSource.lost());
 #elif defined(TELEMETRY_VIA_WIFI)
         if (WiFi.status() == WL_CONNECTED) {
             snprintf(buf, n, "Wi-Fi receiver\nNetwork: %s\nIP %s\nSignal %d dBm", TELEMETRY_WIFI_SSID,
@@ -133,26 +179,20 @@ static void infoText(uint8_t page, char *buf, size_t n) {
         uint32_t up = millis() / 1000;
         snprintf(buf, n, "Firmware v%s\nBuilt %s\nUp %lu:%02lu:%02lu  heap %luK\nRadio link: %s", FW_VERSION, __DATE__,
                  (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60), (unsigned long)(up % 60),
-                 (unsigned long)(ESP.getFreeHeap() / 1024), mavlink.isLinkAlive() ? "OK" : "none");
+                 (unsigned long)(ESP.getFreeHeap() / 1024), telemetry.isLinkAlive() ? "OK" : "none");
     }
 }
 
 static void saveSettings() { settingsSave(prefs, settings); }
 
 // What the hardware is currently running with (set at boot, updated by applyLive).
-static uint8_t appliedBaud = 0;
 static char appliedAp[AP_NAME_MAX + 1] = {0};
 
-// Brightness, baud rate and network name take effect straight away.
+// Brightness, protocol, baud rate and network name take effect straight away.
 static void applyLive() {
     backlightSet(settings.screenLevel);
     ledsSetLevel(settings.ledLevel);
-#if !defined(TELEMETRY_VIA_WIFI)
-    if (settings.baudIdx != appliedBaud) {
-        appliedBaud = settings.baudIdx;
-        mavlink.setBaud(BAUD_RATES[appliedBaud]);
-    }
-#endif
+    telemetry.configure(BAUD_RATES[settings.baudIdx], settings.protocol); // no-op if unchanged
 #if defined(RELAY_WIFI)
     if (strcmp(appliedAp, settings.apName) != 0) {
         strcpy(appliedAp, settings.apName);
@@ -162,17 +202,16 @@ static void applyLive() {
 }
 
 static void openConfig() {
-    settingsAtOpen = settings;
     config.open(settings);
     lv_scr_load(configScreen);
     inConfig = true;
+    updateBanner();
 }
 
 static void closeConfig() {
     inConfig = false;
     saveSettings();
-    if (settings.speedUnit != settingsAtOpen.speedUnit || settings.altUnit != settingsAtOpen.altUnit) rebuildGauges();
-    showInstrument(current);
+    showInstrument(current < pageCount() ? current : (uint8_t)HORIZON);
 }
 
 void setup() {
@@ -180,7 +219,6 @@ void setup() {
 
     prefs.begin("instrument", false);
     settingsLoad(prefs, settings);
-    appliedBaud = settings.baudIdx;
     strcpy(appliedAp, settings.apName);
 
     tft.init();
@@ -188,6 +226,7 @@ void setup() {
     tft.fillScreen(TFT_BLACK);
     backlightBegin(settings.screenLevel);
     ledsBegin(settings.ledLevel);
+    buzzerBegin();
 
     lv_init();
     lv_disp_draw_buf_init(&drawBuf, lvBuf1, nullptr, SCREEN_W * 30);
@@ -202,36 +241,53 @@ void setup() {
 
     for (int i = 0; i < INSTRUMENT_COUNT; i++) screens[i] = newScreen();
     horizon.begin(screens[HORIZON]);
-    airspeed.begin(screens[AIRSPEED], airspeedConfig(settings));
-    groundspeed.begin(screens[GROUNDSPEED], groundspeedConfig(settings));
-    altitude.begin(screens[ALTITUDE], altitudeConfig(settings));
+    airspeed.begin(screens[AIRSPEED], airspeedConfig(settings, telemetry.data()));
+    groundspeed.begin(screens[GROUNDSPEED], groundspeedConfig(settings, telemetry.data()));
+    altitude.begin(screens[ALTITUDE], altitudeConfig(settings, telemetry.data()));
     status.begin(screens[STATUS_PAGE]);
+    vario.begin(screens[VARIO_PAGE]);
+    summary.begin(screens[SUMMARY_PAGE]);
+    battery.begin(screens[BATTERY_PAGE]);
+    banner = lv_label_create(lv_layer_top());
+    lv_obj_set_style_text_font(banner, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(banner, lv_color_white(), 0);
+    lv_obj_set_style_bg_color(banner, lv_palette_darken(LV_PALETTE_RED, 2), 0);
+    lv_obj_set_style_bg_opa(banner, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_hor(banner, 5, 0);
+    lv_obj_set_style_pad_ver(banner, 1, 0);
+    lv_obj_set_style_radius(banner, 4, 0);
+    lv_obj_add_flag(banner, LV_OBJ_FLAG_HIDDEN);
     configScreen = newScreen();
     config.begin(configScreen, infoText);
 
     inputBegin();
+    telemetry.setProtocol(settings.protocol);
 #if defined(TELEMETRY_VIA_WIFI)
     wifiSource.begin(TELEMETRY_WIFI_SSID, TELEMETRY_WIFI_UDP_PORT);
+#elif defined(TELEMETRY_VIA_ESPNOW)
+    espNowSource.begin(TELEMETRY_WIFI_SSID);
 #else
-    mavlink.begin(Serial1, BAUD_RATES[settings.baudIdx], LORA_RX_PIN, LORA_TX_PIN);
+    telemetry.begin(Serial1, BAUD_RATES[settings.baudIdx], LORA_RX_PIN, LORA_TX_PIN);
   #if defined(RELAY_WIFI)
     relay.begin(settings.apName, TELEMETRY_WIFI_UDP_PORT);
-    mavlink.setTap(relayTap);
+    telemetry.setTap(relayTap);
     webBegin();
   #endif
 #endif
 
     uint8_t saved = prefs.getUChar("page", HORIZON);
-    showInstrument(saved < INSTRUMENT_COUNT ? saved : HORIZON);
+    showInstrument(saved < pageCount() ? saved : (uint8_t)HORIZON);
 
     Serial.println("Instrument booted.");
 }
 
 void loop() {
 #if defined(TELEMETRY_VIA_WIFI)
-    wifiSource.poll(mavlink);
+    wifiSource.poll(telemetry);
+#elif defined(TELEMETRY_VIA_ESPNOW)
+    espNowSource.poll(telemetry);
 #else
-    mavlink.poll();
+    telemetry.poll();
   #if defined(RELAY_WIFI)
     relay.poll();
   #endif
@@ -246,14 +302,14 @@ void loop() {
                 applyLive();
                 if (settings.ledLevel != prevLed) ledsPreview(800); // show the new brightness
             }
-            if (out.resetMax) mavlink.resetMax();
+            if (out.resetMax) telemetry.resetMax();
             if (out.exit) closeConfig();
         } else if (ev.type == PressType::SHORT) {
-            showInstrument((current + 1) % INSTRUMENT_COUNT);
+            showInstrument((current + 1) % pageCount());
             prefs.putUChar("page", current);
         } else if (ev.type == PressType::LONG) {
-            mavlink.resetMax();
-            updateCurrent(mavlink.data(), mavlink.isLinkAlive());
+            telemetry.resetMax();
+            updateCurrent(telemetry.data(), telemetry.isLinkAlive());
         } else if (ev.type == PressType::VLONG && ev.button == 0) {
             openConfig();
         }
@@ -262,27 +318,28 @@ void loop() {
     // Changes made from the web page.
     Settings fromWeb = settings;
     if (webTakeSettings(fromWeb)) {
-        bool units = fromWeb.speedUnit != settings.speedUnit || fromWeb.altUnit != settings.altUnit;
         settings = fromWeb;
         applyLive();
         saveSettings();
-        if (units) rebuildGauges();
+        if (!inConfig && current >= pageCount()) showInstrument(HORIZON);
     }
-    if (webTakeResetMax()) mavlink.resetMax();
+    if (webTakeResetMax()) telemetry.resetMax();
 
     static uint32_t lastUiUpdate = 0;
     uint32_t now = millis();
     if (now - lastUiUpdate >= 100) { // ~10 Hz is plenty for a glance instrument
         lastUiUpdate = now;
-        const TelemetrySnapshot &d = mavlink.data();
-        bool link = mavlink.isLinkAlive();
+        const TelemetrySnapshot &d = telemetry.data();
+        bool link = telemetry.isLinkAlive();
         alertsUpdate(alerts, d, link, settings);
         if (inConfig) config.tick(settings);
         else          updateCurrent(d, link);
+        updateBanner();
         webPublish(d, link, settings, alerts);
     }
 
     ledsUpdate(alerts);
+    buzzerUpdate(alerts, telemetry.data(), telemetry.isLinkAlive(), settings);
     lv_timer_handler();
     delay(5);
 }

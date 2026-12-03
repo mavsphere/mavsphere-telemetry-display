@@ -23,10 +23,25 @@ uint8_t cycleBattery(uint8_t current, int dir) {
 }
 
 uint8_t cycleBaud(uint8_t current, int dir) {
-    int v = (int)current + (dir >= 0 ? 1 : -1);
-    if (v >= BAUD_COUNT) v = 0;
-    if (v < 0) v = BAUD_COUNT - 1;
-    return (uint8_t)v;
+    int pos = 0;
+    for (int i = 0; i < BAUD_COUNT; i++) if (BAUD_ORDER[i] == current) pos = i;
+    pos = (pos + BAUD_COUNT + (dir >= 0 ? 1 : -1)) % BAUD_COUNT;
+    return BAUD_ORDER[pos];
+}
+
+float cycleList(float current, const float *values, size_t n, int dir) {
+    if (dir >= 0) {
+        for (size_t i = 0; i < n; i++) if (values[i] > current + 0.01f) return values[i];
+        return 0; // past the end: Off
+    }
+    if (current <= 0) return values[n - 1];
+    for (size_t i = n; i-- > 0;) if (values[i] < current - 0.01f) return values[i];
+    return 0;
+}
+
+uint8_t cycleLink(uint8_t current, int dir) {
+    static const float v[] = {20, 30, 40, 50, 60, 70, 80};
+    return (uint8_t)cycleList(current, v, 7, dir);
 }
 
 bool sanitizeApName(char *dst, const char *src) {
@@ -56,6 +71,19 @@ void settingsClamp(Settings &s) {
     if (s.battAlertPct > 90) s.battAlertPct = 0;
     if (s.ledLevel > 5) s.ledLevel = 3;
     if (s.screenLevel < 1 || s.screenLevel > 5) s.screenLevel = 5;
+    if (s.protocol >= SRC_COUNT) s.protocol = SRC_NONE;
+    if (s.speedRange < 0) s.speedRange = RANGE_AUTO;
+    else if (!(s.speedRange <= 500)) s.speedRange = 0;
+    if (s.altRange < 0) s.altRange = RANGE_AUTO;
+    else if (!(s.altRange <= 20000)) s.altRange = 0;
+    if (!(s.minAltM >= 0) || s.minAltM > 1000) s.minAltM = 0;
+    if (!(s.battAlertV >= 0) || s.battAlertV > 100) s.battAlertV = 0;
+    if (s.mahAlert > 60000) s.mahAlert = 0;
+    if (s.linkAlertPct > 95) s.linkAlertPct = 0;
+    if (s.gpsAlert > 1) s.gpsAlert = 0;
+    if (s.buzzer > 1) s.buzzer = 1;
+    if (s.varioBeep > 1) s.varioBeep = 0;
+    if (s.extraPages > 1) s.extraPages = 1;
 }
 
 void settingsLoad(Preferences &p, Settings &s) {
@@ -71,6 +99,18 @@ void settingsLoad(Preferences &p, Settings &s) {
         char name[AP_NAME_MAX + 2] = {0};
         if (p.getString("ap", name, sizeof(name)) > 0) { strncpy(s.apName, name, AP_NAME_MAX); s.apName[AP_NAME_MAX] = 0; }
     }
+    s.protocol     = p.getUChar("pr", s.protocol);
+    s.speedRange   = p.getFloat("sr", s.speedRange);
+    s.altRange     = p.getFloat("ar", s.altRange);
+    s.minAltM      = p.getFloat("mn", s.minAltM);
+    s.battAlertV   = p.getFloat("bv", s.battAlertV);
+    float mah      = p.getFloat("mh", s.mahAlert);
+    s.mahAlert     = (mah >= 0 && mah <= 60000) ? (uint16_t)mah : 0;
+    s.linkAlertPct = p.getUChar("lq", s.linkAlertPct);
+    s.gpsAlert     = p.getUChar("ga", s.gpsAlert);
+    s.buzzer       = p.getUChar("bz", s.buzzer);
+    s.varioBeep    = p.getUChar("vb", s.varioBeep);
+    s.extraPages   = p.getUChar("xp", s.extraPages);
     settingsClamp(s);
 }
 
@@ -84,6 +124,17 @@ void settingsSave(Preferences &p, const Settings &s) {
     p.putUChar("scr", s.screenLevel);
     p.putUChar("bd", s.baudIdx);
     p.putString("ap", s.apName);
+    p.putUChar("pr", s.protocol);
+    p.putFloat("sr", s.speedRange);
+    p.putFloat("ar", s.altRange);
+    p.putFloat("mn", s.minAltM);
+    p.putFloat("bv", s.battAlertV);
+    p.putFloat("mh", s.mahAlert);
+    p.putUChar("lq", s.linkAlertPct);
+    p.putUChar("ga", s.gpsAlert);
+    p.putUChar("bz", s.buzzer);
+    p.putUChar("vb", s.varioBeep);
+    p.putUChar("xp", s.extraPages);
 }
 
 bool settingsApply(Settings &s, const char *key, const char *value) {
@@ -99,6 +150,17 @@ bool settingsApply(Settings &s, const char *key, const char *value) {
     else if (!strcmp(key, "scr")) s.screenLevel = (uint8_t)(i < 0 ? 0 : (i > 255 ? 255 : i));
     else if (!strcmp(key, "bd"))  s.baudIdx = (uint8_t)(i < 0 ? 255 : (i > 255 ? 255 : i));
     else if (!strcmp(key, "ap")) { char clean[AP_NAME_MAX + 1]; if (sanitizeApName(clean, value)) strcpy(s.apName, clean); }
+    else if (!strcmp(key, "pr"))  s.protocol = (uint8_t)(i < 0 || i > 255 ? 255 : i);
+    else if (!strcmp(key, "sr"))  s.speedRange = f;
+    else if (!strcmp(key, "ar"))  s.altRange = f;
+    else if (!strcmp(key, "mn"))  s.minAltM = f;
+    else if (!strcmp(key, "bv"))  s.battAlertV = f;
+    else if (!strcmp(key, "mh"))  s.mahAlert = (uint16_t)(i < 0 || i > 60000 ? 0 : i);
+    else if (!strcmp(key, "lq"))  s.linkAlertPct = (uint8_t)(i < 0 || i > 255 ? 255 : i);
+    else if (!strcmp(key, "ga"))  s.gpsAlert = (uint8_t)(i < 0 || i > 255 ? 255 : i);
+    else if (!strcmp(key, "bz"))  s.buzzer = (uint8_t)(i < 0 || i > 255 ? 255 : i);
+    else if (!strcmp(key, "vb"))  s.varioBeep = (uint8_t)(i < 0 || i > 255 ? 255 : i);
+    else if (!strcmp(key, "xp"))  s.extraPages = (uint8_t)(i < 0 || i > 255 ? 255 : i);
     else return false;
     settingsClamp(s);
     return true;

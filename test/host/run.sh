@@ -2,7 +2,7 @@
 # Host-side test of the real firmware code (UI, MAVLink/NMEA, settings, alerts,
 # LEDs, web page) on a PC, using stubs for the ESP32/Arduino parts.
 # Usage: test/host/run.sh [variant ...]     (default: all variants)
-# Variants: tdisplay_relay round_relay tdisplay_wifi plain
+# Variants: tdisplay_relay round_relay tdisplay_wifi tdisplay_espnow plain
 # Needs: g++, gcc, git, make-style shell tools. First run fetches LVGL and MAVLink.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -23,22 +23,33 @@ if [ ! -f "$BUILD/lvgl.done" ]; then
   touch "$BUILD/lvgl.done"
 fi
 
+cxx11_check() { # flags...  the ESP32 core builds with -std=gnu++11
+  for f in $(ls "$ROOT"/src/*.cpp | grep -v gateway_main); do
+    g++ -std=gnu++11 -fsyntax-only -Wall -Wno-unused-function -Werror=return-type -DLV_CONF_INCLUDE_SIMPLE \
+        -I"$HERE/stub" -I"$ROOT/include" -I"$ROOT/src" -isystem "$DEPS/lvgl" -isystem "$DEPS/mavlink" "$@" "$f"
+  done
+  g++ -std=gnu++11 -fsyntax-only -Wall -I"$HERE/stub" -I"$ROOT/include" -I"$ROOT/src" "$ROOT/src/gateway_main.cpp"
+}
+
 build_run() { # name, flags...
   name=$1; shift
   out="$BUILD/$name"; mkdir -p "$out"
   echo "== $name"
+  cxx11_check "$@"
   g++ -std=gnu++17 -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -I"$HERE/stub" -I"$ROOT/include" -I"$ROOT/src" \
       -I"$DEPS/lvgl" -I"$DEPS/mavlink" -w "$@" "$HERE/test_main.cpp" \
       $(ls "$ROOT"/src/*.cpp | grep -v gateway_main) "$BUILD"/lvobj/*.o -o "$out/test"
   (cd "$out" && ./test | tail -n 40)
 }
 
-ALL="tdisplay_relay round_relay tdisplay_wifi plain"
+ALL="tdisplay_relay round_relay tdisplay_wifi tdisplay_espnow plain"
+TD="-DLED_PIN=27 -DLED_COUNT=8 -DBUZZER_PIN=32 -DTFT_BL=4"
 for v in ${@:-$ALL}; do
   case $v in
-    tdisplay_relay) build_run $v -DDISPLAY_TDISPLAY=1 -DRELAY_WIFI=1 -DLED_PIN=27 -DLED_COUNT=8 -DTFT_BL=4 ;;
+    tdisplay_relay) build_run $v -DDISPLAY_TDISPLAY=1 -DRELAY_WIFI=1 $TD ;;
     round_relay)    build_run $v -DRELAY_WIFI=1 -DTFT_BL=3 ;;
-    tdisplay_wifi)  build_run $v -DDISPLAY_TDISPLAY=1 -DTELEMETRY_VIA_WIFI=1 -DLED_PIN=27 -DLED_COUNT=8 -DTFT_BL=4 ;;
+    tdisplay_wifi)  build_run $v -DDISPLAY_TDISPLAY=1 -DTELEMETRY_VIA_WIFI=1 $TD ;;
+    tdisplay_espnow) build_run $v -DDISPLAY_TDISPLAY=1 -DTELEMETRY_VIA_ESPNOW=1 $TD ;;
     plain)          build_run $v -DTFT_BL=3 ;;
     *) echo "unknown variant $v"; exit 2 ;;
   esac

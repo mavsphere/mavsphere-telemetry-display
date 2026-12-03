@@ -3,18 +3,16 @@
 Nothing here is promised. It is where the project could go.
 
 **Near term**
-- Make the dial ranges (max speed, max altitude) menu items instead of build-time constants.
-- A larger flash partition (`huge_app.csv`): the T-Display relay build uses about 90% of the default app partition.
-- Alert for link quality (radio RSSI) and GPS fix loss.
+- Try CRSF, LTM, S.Port, ESP-NOW and the buzzer on real hardware.
+- Group the settings menu: it is a long list for a one-button unit.
 
 **Hardware**
 - T-Display S3 and other ESP32-S3 round/rectangular screens.
-- A buzzer or vibration motor for alerts, so you don't have to look at the screen.
 - Battery-powered case with a charger board for a wearable unit.
 
 **Telemetry**
+- MSP for Betaflight and iNav; S.Port cell voltages.
 - Uplink: send commands from the web page or a laptop back to the aircraft through the radio.
-- Other protocols (CRSF/ELRS, FrSky S.Port, LTM/MSP for Betaflight and iNav).
 - Other radios, including SiK-style and ExpressLRS MAVLink.
 - Flight log: record the stream on an SD card or in flash for replay.
 

@@ -5,7 +5,7 @@
 | Board | Radio pins | Notes |
 |---|---|---|
 | ESP32-2424S012 (ESP32-C3, round, touch) | GPIO20 (RX) from radio TX, GPIO21 (TX) to radio RX, via the 1.0 mm JST-SH P1 header | Debug serial runs over native USB, which leaves these pins free. P1 also has 3V3 |
-| LilyGo T-Display (original ESP32) | GPIO25 (RX), GPIO26 (TX) | LED strip data on GPIO27. Buttons on GPIO0 (A) and GPIO35 (B). The T-Display S3 needs different settings |
+| LilyGo T-Display (original ESP32) | GPIO25 (RX), GPIO26 (TX) | LED strip data on GPIO27, buzzer on GPIO32. Buttons on GPIO0 (A) and GPIO35 (B). The T-Display S3 needs different settings |
 | Plain ESP32 (`gateway` build) | GPIO16 (RX2) | Listens only; relays over Wi-Fi |
 
 Pin numbers come from published pinouts. If something doesn't match your unit,
@@ -47,3 +47,19 @@ instead, see [wifi-relay.md](wifi-relay.md).
 An 8-LED WS2812 strip on GPIO27 for the T-Display builds. 8 LEDs at full white
 draw about 0.5 A, so use a proper supply and a common ground; a 330 ohm series
 resistor on the data line is good practice.
+
+## Buzzer or vibration motor
+
+The T-Display builds drive GPIO32 high to sound. Use either an **active** buzzer
+(one that beeps on DC) or a small vibration motor, in both cases through a
+transistor or driver module: a GPIO can't power a motor. With a bare motor, add
+a flyback diode across it.
+
+The round board has no free pin assigned. If yours has one, add
+`-D BUZZER_PIN=<gpio>` to its `build_flags`. Without the define the buzzer
+settings do nothing.
+
+## Flash partitions
+
+The display builds use `min_spiffs.csv` (a 1.9 MB app partition) as the firmware
+has outgrown the default. Upload over USB; saved settings are kept.

@@ -2,10 +2,12 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiUdp.h>
+#include "espnow_packet.h"
 
 // Turns this board into the field's telemetry relay: it starts a Wi-Fi access
-// point and forwards the raw MAVLink bytes it is given over UDP, unparsed.
-// Instruments, a laptop or a ground station join the network and listen.
+// point and forwards the raw radio bytes it is given, unparsed, two ways:
+//   - UDP broadcast on the access point's network (displays, laptops, phones)
+//   - ESP-NOW broadcast (any number of displays, with nothing to join)
 class Relay {
 public:
     // Starts an open (no password) access point called ssid.
@@ -19,10 +21,14 @@ public:
 
 private:
     void flush();
+    void beginEspNow();
 
     WiFiUDP udp_;
     uint16_t port_ = 0;
-    uint8_t buf_[256];
-    size_t len_ = 0;
+    uint8_t packet_[ESPNOW_HEADER + ESPNOW_PAYLOAD];
+    size_t len_ = 0;            // payload bytes queued after the header
+    uint16_t nameHash_ = 0;
+    uint8_t seq_ = 0;
+    bool espNow_ = false;
     uint32_t lastFlushMs_ = 0;
 };

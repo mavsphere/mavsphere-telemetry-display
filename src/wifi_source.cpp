@@ -7,7 +7,7 @@ void WifiSource::begin(const char *ssid, uint16_t port) {
     udp_.begin(port);
 }
 
-void WifiSource::poll(MavlinkLink &link) {
+void WifiSource::poll(TelemetryLink &link) {
     // Retry without blocking, so the display keeps drawing "NO LINK".
     if (WiFi.status() != WL_CONNECTED) {
         uint32_t now = millis();

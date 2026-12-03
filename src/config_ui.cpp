@@ -1,17 +1,38 @@
 #include "config_ui.h"
 #include "display_config.h"
+#include "ranges.h"
+#include <math.h>
 #include <stdio.h>
 
 enum ConfigItem : uint8_t {
-    CI_SPEED, CI_ALT, CI_OVERSPEED, CI_ALTALERT, CI_BATT, CI_LED, CI_SCREEN, CI_BAUD,
+    CI_SPEED, CI_ALT, CI_SPEEDRANGE, CI_ALTRANGE,
+    CI_OVERSPEED, CI_ALTALERT, CI_MINHEIGHT, CI_BATT, CI_BATTV, CI_MAH, CI_SIGNAL, CI_GPSLOST,
+    CI_LED, CI_BUZZER, CI_VARIOBEEP, CI_SCREEN, CI_PAGES, CI_PROTOCOL, CI_BAUD,
     CI_RESETMAX, CI_INFO, CI_EXIT, CI_COUNT
 };
 
 static const char *ITEM_NAMES[CI_COUNT] = {
-    "Speed units", "Altitude units", "Overspeed alert", "Altitude alert",
-    "Low battery alert", "LED strip", "Screen brightness", "Radio baud rate", "Reset max values",
-    "Wi-Fi & system info", "Save & exit",
+    "Speed units", "Altitude units", "Speed dial max", "Altitude dial max",
+    "Overspeed alert", "Altitude alert", "Min height alert", "Low battery alert", "Low voltage alert",
+    "Used mAh alert", "Weak signal alert", "GPS lost alert",
+    "LED strip", "Buzzer / vibration", "Vario tones", "Screen brightness", "Extra pages", "Protocol", "Radio baud rate",
+    "Reset max values", "Wi-Fi & system info", "Save & exit",
 };
+
+// Pack voltages worth warning at, for 2S to 6S (3.3 to 3.7 V a cell).
+static const float VOLT_STEPS[] = {6.6f, 7.0f, 7.4f, 9.9f, 10.5f, 11.1f, 13.2f, 14.0f, 14.8f, 16.5f, 17.5f, 18.5f, 19.8f, 21.0f, 22.2f};
+static const float MAH_STEPS[] = {250, 500, 750, 1000, 1300, 1500, 1800, 2000, 2500, 3000, 3500, 4000, 5000, 6000, 8000, 10000};
+// Minimum height steps in the displayed unit.
+static constexpr float MIN_STEP_M = 5, MIN_MAX_M = 100, MIN_STEP_FT = 20, MIN_MAX_FT = 300;
+
+#define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
+
+// The highest overspeed / ceiling threshold the menu offers: the standard dial,
+// or a bigger fixed one.
+static float alertMax(float rangeSi, float scale, float standard) {
+    float v = rangeSi > 0 ? floorf(rangeSi * scale + 0.5f) : 0;
+    return v > standard ? v : standard;
+}
 
 void ConfigUI::begin(lv_obj_t *parent, InfoProvider info) {
     info_ = info;
@@ -72,6 +93,12 @@ static void onOff(char *buf, size_t n, float si, float scale, const char *unit) 
     else         snprintf(buf, n, "%.0f %s", si * scale, unit);
 }
 
+static void rangeText(char *buf, size_t n, float setting, const DialRange &r, const char *unit) {
+    if (setting == 0)     snprintf(buf, n, "Std %.0f %s", r.max, unit);
+    else if (setting < 0) snprintf(buf, n, "Auto");
+    else                  snprintf(buf, n, "%.0f %s", r.max, unit);
+}
+
 void ConfigUI::render(const Settings &s) {
     char buf[200];
     snprintf(buf, sizeof(buf), "SETTINGS  %d/%d", item_ + 1, (int)CI_COUNT);
@@ -103,6 +130,26 @@ void ConfigUI::render(const Settings &s) {
             else                 snprintf(buf, sizeof(buf), "Level %u", s.ledLevel);
             break;
         case CI_SCREEN:    snprintf(buf, sizeof(buf), "Level %u", s.screenLevel); break;
+        case CI_SPEEDRANGE: rangeText(buf, sizeof(buf), s.speedRange, speedDialRange(s, NAN), speedUnitName(s.speedUnit)); break;
+        case CI_ALTRANGE:   rangeText(buf, sizeof(buf), s.altRange, altDialRange(s, NAN), altUnitName(s.altUnit)); break;
+        case CI_MINHEIGHT:  onOff(buf, sizeof(buf), s.minAltM, altScale(s.altUnit), altUnitName(s.altUnit)); break;
+        case CI_BATTV:
+            if (s.battAlertV <= 0) snprintf(buf, sizeof(buf), "Off");
+            else                   snprintf(buf, sizeof(buf), "below %.1fV", s.battAlertV);
+            break;
+        case CI_MAH:
+            if (s.mahAlert == 0) snprintf(buf, sizeof(buf), "Off");
+            else                 snprintf(buf, sizeof(buf), "%u mAh", s.mahAlert);
+            break;
+        case CI_SIGNAL:
+            if (s.linkAlertPct == 0) snprintf(buf, sizeof(buf), "Off");
+            else                     snprintf(buf, sizeof(buf), "below %u%%", s.linkAlertPct);
+            break;
+        case CI_GPSLOST:   snprintf(buf, sizeof(buf), s.gpsAlert ? "On" : "Off"); break;
+        case CI_BUZZER:    snprintf(buf, sizeof(buf), s.buzzer ? "On" : "Off"); break;
+        case CI_VARIOBEEP: snprintf(buf, sizeof(buf), s.varioBeep ? "On" : "Off"); break;
+        case CI_PAGES:     snprintf(buf, sizeof(buf), s.extraPages ? "On" : "Off"); break;
+        case CI_PROTOCOL:  snprintf(buf, sizeof(buf), "%s", sourceName(s.protocol)); break;
         case CI_BAUD:      snprintf(buf, sizeof(buf), "%lu", (unsigned long)BAUD_RATES[s.baudIdx]); break;
         case CI_RESETMAX:
             snprintf(buf, sizeof(buf), millis() < doneUntilMs_ ? "Done" : "Press to reset");
@@ -145,11 +192,13 @@ ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
                 out.changed = true; break;
             case CI_OVERSPEED:
                 s.overspeedMps = cycleThreshold(s.overspeedMps, speedScale(s.speedUnit),
-                                                speedStep(s.speedUnit), speedGaugeMax(s.speedUnit), dir);
+                                                speedStep(s.speedUnit),
+                                                alertMax(s.speedRange, speedScale(s.speedUnit), speedGaugeMax(s.speedUnit)), dir);
                 out.changed = true; break;
             case CI_ALTALERT:
                 s.altAlertM = cycleThreshold(s.altAlertM, altScale(s.altUnit),
-                                             altStep(s.altUnit), altGaugeMax(s.altUnit), dir);
+                                             altStep(s.altUnit),
+                                             alertMax(s.altRange, altScale(s.altUnit), altGaugeMax(s.altUnit)), dir);
                 out.changed = true; break;
             case CI_BATT:
                 s.battAlertPct = cycleBattery(s.battAlertPct, dir);
@@ -159,6 +208,38 @@ ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
                 out.changed = true; break;
             case CI_SCREEN:
                 s.screenLevel = (uint8_t)((s.screenLevel - 1 + 5 + dir) % 5 + 1);
+                out.changed = true; break;
+            case CI_SPEEDRANGE: {
+                size_t n; const DialRange *t = speedRanges(s.speedUnit, n);
+                s.speedRange = cycleRange(s.speedRange, speedScale(s.speedUnit), t, n, dir);
+                out.changed = true; break;
+            }
+            case CI_ALTRANGE: {
+                size_t n; const DialRange *t = altRanges(s.altUnit, n);
+                s.altRange = cycleRange(s.altRange, altScale(s.altUnit), t, n, dir);
+                out.changed = true; break;
+            }
+            case CI_MINHEIGHT: {
+                bool ft = s.altUnit == ALT_FT;
+                s.minAltM = cycleThreshold(s.minAltM, altScale(s.altUnit), ft ? MIN_STEP_FT : MIN_STEP_M,
+                                           ft ? MIN_MAX_FT : MIN_MAX_M, dir);
+                out.changed = true; break;
+            }
+            case CI_BATTV:
+                s.battAlertV = cycleList(s.battAlertV, VOLT_STEPS, ARRAY_LEN(VOLT_STEPS), dir);
+                out.changed = true; break;
+            case CI_MAH:
+                s.mahAlert = (uint16_t)cycleList(s.mahAlert, MAH_STEPS, ARRAY_LEN(MAH_STEPS), dir);
+                out.changed = true; break;
+            case CI_SIGNAL:
+                s.linkAlertPct = cycleLink(s.linkAlertPct, dir);
+                out.changed = true; break;
+            case CI_GPSLOST:   s.gpsAlert = !s.gpsAlert; out.changed = true; break;
+            case CI_BUZZER:    s.buzzer = !s.buzzer; out.changed = true; break;
+            case CI_VARIOBEEP: s.varioBeep = !s.varioBeep; out.changed = true; break;
+            case CI_PAGES:     s.extraPages = !s.extraPages; out.changed = true; break;
+            case CI_PROTOCOL:
+                s.protocol = (uint8_t)((s.protocol + SRC_COUNT + dir) % SRC_COUNT);
                 out.changed = true; break;
             case CI_BAUD:
                 s.baudIdx = cycleBaud(s.baudIdx, dir);

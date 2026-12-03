@@ -1,5 +1,5 @@
 #include "state_json.h"
-#include "modes.h"
+#include "ranges.h"
 #include <stdio.h>
 #include <stdarg.h>
 
@@ -20,22 +20,21 @@ struct Out {
         else raw("\"%s\":%.*f,", key, dp, v);
     }
     void i(const char *key, int v) { raw("\"%s\":%d,", key, v); }
+    void range(const char *key, const DialRange &r) { raw("\"%s\":[%.0f,%d,%d],", key, r.max, r.tick, r.majorEvery); }
 };
 }
 
 size_t buildStateJson(char *buf, size_t n, const TelemetrySnapshot &d, bool linkAlive,
                       const Settings &s, const AlertState &a) {
     Out o(buf, n);
-    char mode[16];
-    flightModeName(d.mavType, d.customMode, mode, sizeof(mode));
-
     o.raw("{");
     o.i("link", linkAlive);
     o.i("att", linkAlive && d.attitudeOk);
-    o.i("vfr", linkAlive && d.vfrHudOk);
+    o.i("vfr", linkAlive && d.airspeedOk);
+    o.i("clok", linkAlive && d.climbOk);
     o.i("pos", linkAlive && d.altitudeOk);
     o.i("gsok", linkAlive && d.groundspeedOk);
-    o.i("nmea", linkAlive && d.nmeaOk && !d.heartbeatOk);  // raw GPS only, no flight controller
+    o.i("nmea", linkAlive && d.source == SRC_NMEA && !d.heartbeatOk);  // raw GPS only, no flight controller
     o.num("roll", d.rollDeg);
     o.num("pitch", d.pitchDeg);
     o.num("asp", d.airspeedMps);
@@ -54,13 +53,32 @@ size_t buildStateJson(char *buf, size_t n, const TelemetrySnapshot &d, bool link
     o.i("sats", d.sats == 255 ? -1 : d.sats);
     o.num("hdop", d.hdop, 2);
     o.i("radio", d.radioOk);
-    o.i("rssi", d.rssi * 100 / 254);
-    o.i("rrssi", d.remRssi * 100 / 254);
-    o.raw("\"mode\":\"%s\",", mode);
+    o.i("rssi", d.rssiPct);
+    o.i("rrssi", d.remRssiPct);
+    o.i("src", d.source);
+    o.raw("\"mode\":\"%s\",", d.modeText); // the store strips quotes and markup
+    o.i("armk", d.armedKnown);
     o.i("armed", d.armed);
     o.i("flt", (int)d.flightTimeS);
     o.num("home", d.homeDistM, 0);
     o.num("hbrg", d.homeBearingDeg, 0);
+    o.num("trip", d.havePos ? d.tripM : NAN, 0);
+    o.num("far", d.maxHomeDistM, 0);
+    o.num("mup", d.maxClimbMps);
+    o.num("mdn", d.maxSinkMps);
+    o.num("mah", d.battUsedMah, 0);
+    o.num("minV", d.battMinV, 2);
+    o.i("cells", d.cellCount);
+    o.num("cellV", d.cellMinV, 2);
+    o.num("temp", d.battTempC, 0);
+    o.range("r0", speedDialRange(s, d.maxAirspeedMps));
+    o.range("r1", speedDialRange(s, d.maxGroundspeedMps));
+    o.range("r2", altDialRange(s, d.maxAltRelM));
+    const char *alert = alertText(a);
+    o.raw("\"alert\":\"%s\",", alert ? alert : "");
+    o.i("aMin", a.minHeight);
+    o.i("aGps", a.gpsLost);
+    o.i("aSig", a.linkWeak);
     o.i("aOver", a.overspeed);
     o.i("aAlt", a.altitude);
     o.i("aBatt", a.battery);
@@ -73,6 +91,17 @@ size_t buildStateJson(char *buf, size_t n, const TelemetrySnapshot &d, bool link
     o.i("led", s.ledLevel);
     o.i("scr", s.screenLevel);
     o.i("bd", s.baudIdx);
+    o.i("pr", s.protocol);
+    o.num("sr", s.speedRange, 3);
+    o.num("ar", s.altRange, 2);
+    o.num("mn", s.minAltM, 2);
+    o.num("bv", s.battAlertV, 2);
+    o.i("mh", s.mahAlert);
+    o.i("lq", s.linkAlertPct);
+    o.i("ga", s.gpsAlert);
+    o.i("bz", s.buzzer);
+    o.i("vb", s.varioBeep);
+    o.i("xp", s.extraPages);
     o.raw("\"ap\":\"%s\"}", s.apName);
     return o.len;
 }

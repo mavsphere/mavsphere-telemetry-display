@@ -124,8 +124,8 @@ void HorizonUI::update(const TelemetrySnapshot &data, bool linkAlive, const Sett
 
     char buf[24];
     // With no flight controller (raw GPS only) there is no airspeed: show ground speed instead.
-    bool gpsOnly = linkAlive && !data.vfrHudOk && data.groundspeedOk;
-    if (linkAlive && data.vfrHudOk)  snprintf(buf, sizeof(buf), "%.0f", data.airspeedMps * speedScale(set.speedUnit));
+    bool gpsOnly = linkAlive && !data.airspeedOk && data.groundspeedOk;
+    if (linkAlive && data.airspeedOk) snprintf(buf, sizeof(buf), "%.0f", data.airspeedMps * speedScale(set.speedUnit));
     else if (gpsOnly)                snprintf(buf, sizeof(buf), "%.0f", data.groundspeedMps * speedScale(set.speedUnit));
     else                             snprintf(buf, sizeof(buf), "--");
     lv_label_set_text(lblAirspeed_, buf);
@@ -139,7 +139,7 @@ void HorizonUI::update(const TelemetrySnapshot &data, bool linkAlive, const Sett
     if (linkAlive && data.altitudeOk) snprintf(buf, sizeof(buf), "%.0f", data.altRelM * altScale(set.altUnit));
     else                              snprintf(buf, sizeof(buf), "--");
     lv_label_set_text(lblAlt_, buf);
-    lv_obj_set_style_text_color(lblAlt_, alerts.altitude ? lv_palette_main(LV_PALETTE_RED) : lv_color_white(), 0);
+    lv_obj_set_style_text_color(lblAlt_, (alerts.altitude || alerts.minHeight) ? lv_palette_main(LV_PALETTE_RED) : lv_color_white(), 0);
     lv_label_set_text(lblAltUnit_, altUnitName(set.altUnit));
     lv_obj_align(lblAltUnit_, LV_ALIGN_RIGHT_MID, -14, 4);
     lv_obj_align(lblAlt_, LV_ALIGN_RIGHT_MID, -14, -22);

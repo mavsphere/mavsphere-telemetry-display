@@ -2,13 +2,21 @@
 
 #if defined(RELAY_WIFI)
 #include <WebServer.h>
+#include <DNSServer.h>
+#include <ESPmDNS.h>
+#include <WiFi.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/semphr.h>
 #include "state_json.h"
 #include "web_page.h"
 
+#ifndef WEB_HOSTNAME
+#define WEB_HOSTNAME "mavsphere" // http://mavsphere.local/
+#endif
+
 static WebServer server(80);
+static DNSServer dns; // answers every name with this unit, so phones open the page
 static SemaphoreHandle_t lock;
 
 // Shared state, guarded by `lock`.
@@ -23,7 +31,7 @@ static void handleRoot() {
 }
 
 static void handleState() {
-    static char json[1100];
+    static char json[1600];
     xSemaphoreTake(lock, portMAX_DELAY);
     buildStateJson(json, sizeof(json), snap, snapLink, snapSettings, snapAlerts);
     xSemaphoreGive(lock);
@@ -34,7 +42,8 @@ static void handleState() {
 static void handleSet() {
     xSemaphoreTake(lock, portMAX_DELAY);
     Settings s = settingsPending ? pendingSettings : snapSettings;
-    static const char *keys[] = {"su", "au", "os", "aa", "ba", "led", "scr", "bd", "ap"};
+    static const char *keys[] = {"su", "au", "os", "aa", "ba", "led", "scr", "bd", "ap", "pr",
+                                 "sr", "ar", "mn", "bv", "mh", "lq", "ga", "bz", "vb", "xp"};
     for (const char *k : keys) {
         if (server.hasArg(k)) settingsApply(s, k, server.arg(k).c_str());
     }
@@ -51,14 +60,25 @@ static void handleResetMax() {
     server.send(200, "text/plain", "ok");
 }
 
+// Any other address, including the ones phones probe to look for a sign-in
+// page, goes to the dashboard.
+static void handleElsewhere() {
+    String home = String("http://") + WiFi.softAPIP().toString() + "/";
+    server.sendHeader("Location", home);
+    server.send(302, "text/plain", "see the telemetry page");
+}
+
 static void webTask(void *) {
     server.on("/", HTTP_GET, handleRoot);
     server.on("/api/state", HTTP_GET, handleState);
     server.on("/api/set", HTTP_POST, handleSet);
     server.on("/api/resetmax", HTTP_POST, handleResetMax);
-    server.onNotFound([]() { server.send(404, "text/plain", "not found"); });
+    server.onNotFound(handleElsewhere);
     server.begin();
+    dns.start(53, "*", WiFi.softAPIP());
+    if (MDNS.begin(WEB_HOSTNAME)) MDNS.addService("http", "tcp", 80);
     for (;;) {
+        dns.processNextRequest();
         server.handleClient();
         vTaskDelay(pdMS_TO_TICKS(3));
     }

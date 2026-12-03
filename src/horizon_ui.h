@@ -1,6 +1,6 @@
 #pragma once
 #include <lvgl.h>
-#include "mavlink_link.h"
+#include "telemetry.h"
 #include "settings.h"
 #include "alerts.h"
 #include "display_config.h"

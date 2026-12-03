@@ -6,16 +6,28 @@
 - `src/settings.*`, `src/config_ui.*` - saved settings, units, on-device menu
 - `src/alerts.*`, `src/leds.*`, `src/backlight.*` - alert logic, LED strip, screen brightness
 - `src/status_ui.*`, `src/modes.*` - status page, flight mode names
-- `src/mavlink_link.*` - MAVLink parsing, stale-data detection, merge of MAVLink and NMEA data
+- `src/telemetry.h`, `src/telemetry_store.*` - protocol-independent vehicle state, source priority, staleness, derived values
+- `src/telemetry_link.*` - reads the UART, picks the protocol
+- `src/parsers.h`, `src/parser_*.cpp` - one decoder each for MAVLink, NMEA, CRSF, LTM and S.Port
 - `src/nmea.*` - NMEA 0183 parser (GGA, RMC, VTG) with checksum check
-- `src/horizon_ui.*`, `src/gauge_ui.*` - drawing (LVGL)
-- `src/instrument_configs.h` - dial ranges and what each dial shows
+- `src/horizon_ui.*`, `src/gauge_ui.*`, `src/pages_ui.*` - drawing (LVGL)
+- `src/instrument_configs.h`, `src/ranges.*` - what each dial shows, and its ranges
+- `src/buzzer.*` - buzzer / vibration patterns
+- `src/espnow_*` - ESP-NOW packet format and receiver
 - `src/display_config.h` - screen size per display
 - `src/input.*` - touch and buttons: tap or press, and hold
 - `src/relay.*`, `src/wifi_source.*`, `src/wifi_config.h`, `src/gateway_main.cpp` - Wi-Fi relay, receiver, name, screenless gateway
 - `src/webui.*`, `src/state_json.*`, `src/web_page.h` - web page and its JSON on the relay unit
 - `test/host/` - PC test harness and screenshot generator
-- `tools/telemetry_sim.py` - fake MAVLink or NMEA over UDP or a serial port
+- `tools/telemetry_sim.py` - fake telemetry (any supported protocol) over UDP or a serial port
+- `tools/m10_setup.py` - configures a u-blox M10 GPS
+
+## Adding a protocol
+
+Subclass `TelemetryParser` (`feed()` returns true on a checksum-valid frame,
+`apply()` writes it into the store using the setters and a priority), add it to
+`TelemetrySourceId`, `sourceName()` and the list in `TelemetryLink::feedByte`.
+UI code only reads `TelemetrySnapshot`.
 
 ## Things to know
 
@@ -27,7 +39,7 @@
 
 ## Simulator
 
-`python3 tools/telemetry_sim.py --target <relay or receiver IP> [--nmea] [--dropout N]`
+`python3 tools/telemetry_sim.py --target <relay or receiver IP> [--protocol P] [--rate HZ] [--dropout N]`
 sends a flight loop (banking, climbing, speeding up) so you can develop the
 display without an aircraft. See [wifi-relay.md](wifi-relay.md).
 
@@ -41,6 +53,6 @@ with `test/host/run.sh tdisplay_relay round_relay` then
 ## Tests
 
 `test/host/run.sh` builds and runs the firmware logic on a PC (parsers,
-settings, alerts, menu, LEDs, web routes, GPS-only mode) for four build
-variants, and a GitHub Actions workflow runs it on every push. It does not
+settings, alerts, menu, LEDs, buzzer, web routes, ESP-NOW, GPS-only mode) for
+five build variants, includes a `-std=gnu++11` syntax check, and a GitHub Actions workflow runs it on every push. It does not
 replace testing on the boards.

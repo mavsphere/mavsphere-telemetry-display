@@ -1,10 +1,11 @@
 #pragma once
 #include <Arduino.h>
-#include "mavlink_link.h"
+#include "telemetry.h"
 #include "settings.h"
 #include "alerts.h"
 
-// Web page on the relay unit's own Wi-Fi network (http://192.168.4.1/):
+// Web page on the relay unit's own Wi-Fi network (http://mavsphere.local/ or
+// http://192.168.4.1/, and it pops up by itself on most phones):
 // live instruments, status and settings in any browser.
 //
 // The web server runs in its own task, because a browser can leave a

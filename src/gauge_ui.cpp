@@ -95,6 +95,10 @@ void GaugeUI::rebuild(const GaugeConfig &cfg) {
     begin(parent_, cfg);
 }
 
+void GaugeUI::setConfig(const GaugeConfig &cfg) {
+    if (cfg.maxVal != cfg_.maxVal || cfg.tickStep != cfg_.tickStep || cfg.unit != cfg_.unit) rebuild(cfg);
+}
+
 void GaugeUI::update(const TelemetrySnapshot &data, bool linkAlive, bool alert) {
     bool valid = linkAlive && cfg_.isValid(data);
     float value = valid ? cfg_.getValue(data) * cfg_.scale : cfg_.minVal;

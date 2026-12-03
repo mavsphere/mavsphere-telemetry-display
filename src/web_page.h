@@ -29,13 +29,16 @@ button{background:#2a62c9;color:#fff;border:0;border-radius:6px;padding:8px 14px
 button.sec{background:#33404f}
 .red{color:#ff5050}
 </style></head><body>
-<header><h1>Telemetry</h1><span id="mode" class="pill">--</span><span id="arm" class="pill">--</span><span id="link" class="pill bad">NO LINK</span></header>
+<header><h1>Telemetry</h1><span id="alert" class="pill bad" hidden></span><span id="mode" class="pill">--</span><span id="arm" class="pill">--</span><span id="link" class="pill bad">NO LINK</span></header>
 <main>
 <div class="card"><h2>ATTITUDE</h2><canvas id="hz" width="240" height="240"></canvas></div>
 <div class="card"><h2>AIRSPEED</h2><canvas id="d0" width="240" height="240"></canvas><div id="m0" class="max"></div></div>
 <div class="card"><h2>GROUND SPEED</h2><canvas id="d1" width="240" height="240"></canvas><div id="m1" class="max"></div></div>
 <div class="card"><h2>ALTITUDE</h2><canvas id="d2" width="240" height="240"></canvas><div id="m2" class="max"></div></div>
+<div class="card"><h2>VARIO</h2><canvas id="va" width="240" height="240"></canvas></div>
 <div class="card"><h2>STATUS</h2><table id="st"></table></div>
+<div class="card"><h2>BATTERY</h2><table id="bt"></table></div>
+<div class="card"><h2>FLIGHT SUMMARY</h2><table id="fs"></table></div>
 <div class="card"><h2>SETTINGS</h2>
 <label>Speed units<select id="su"><option value="0">m/s</option><option value="1">mph</option><option value="2">km/h</option><option value="3">knots</option></select></label>
 <label>Altitude units<select id="au"><option value="0">metres</option><option value="1">feet</option></select></label>
@@ -44,16 +47,28 @@ button.sec{background:#33404f}
 <label>Low battery %<select id="ba"><option value="0">Off</option><option>10</option><option>20</option><option>30</option><option>40</option><option>50</option></select></label>
 <label>LED strip<select id="led"><option value="0">Off</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
 <label>Screen brightness<select id="scr"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
-<label>Radio baud rate<select id="bd"><option value="0">9600</option><option value="1">19200</option><option value="2">38400</option><option value="3">57600</option><option value="4">115200</option></select></label>
+<label>Min height alert<input id="mn" type="number" min="0" step="1"></label>
+<label>Low voltage (V)<input id="bv" type="number" min="0" step="0.1"></label>
+<label>Used mAh alert<input id="mh" type="number" min="0" step="50"></label>
+<label>Weak signal %<select id="lq"><option value="0">Off</option><option>20</option><option>30</option><option>40</option><option>50</option><option>60</option><option>70</option><option>80</option></select></label>
+<label>GPS lost alert<select id="ga"><option value="0">Off</option><option value="1">On</option></select></label>
+<label>Speed dial max<input id="sr" type="number" min="-1" step="10"></label>
+<label>Altitude dial max<input id="ar" type="number" min="-1" step="50"></label>
+<label>Buzzer / vibration<select id="bz"><option value="0">Off</option><option value="1">On</option></select></label>
+<label>Vario tones<select id="vb"><option value="0">Off</option><option value="1">On</option></select></label>
+<label>Extra pages<select id="xp"><option value="0">Off</option><option value="1">On</option></select></label>
+<label>Protocol<select id="pr"><option value="0">Auto</option><option value="1">MAVLink</option><option value="2">NMEA GPS</option><option value="3">CRSF/ELRS</option><option value="4">LTM</option><option value="5">FrSky S.Port</option></select></label>
+<label>Radio baud rate<select id="bd"><option value="5">2400</option><option value="0">9600</option><option value="1">19200</option><option value="2">38400</option><option value="3">57600</option><option value="4">115200</option><option value="6">420000</option></select></label>
 <label>Wi-Fi name<input id="ap" maxlength="32"></label>
 <small>Wi-Fi network is open (no password). Changing its name drops everyone off it; rejoin by the new name. Baud must match the radio's serial port or GPS module.<br></small>
-<small>Alert values use the units chosen above; 0 = off.</small><br>
+<small>Alert values use the units chosen above; 0 = off. Dial max: 0 = standard, -1 = auto.</small><br>
 <button id="apply">Apply</button><button id="rst" class="sec">Reset max</button><span id="msg"></span>
 </div>
 </main>
 <script>
-const SS=[1,2.2369363,3.6,1.9438445],SN=['m/s','mph','km/h','kt'],SM=[40,80,140,70],ST=[[1,10],[2,10],[5,4],[2,5]];
-const AS=[1,3.2808399],AN=['m','ft'],AM=[300,1000],AT=[[10,5],[50,4]];
+const SS=[1,2.2369363,3.6,1.9438445],SN=['m/s','mph','km/h','kt'];
+const AS=[1,3.2808399],AN=['m','ft'];
+const SRC=['','MAVLink','NMEA GPS','CRSF/ELRS','LTM','FrSky S.Port'];
 let S=null,formInit=false;
 const $=id=>document.getElementById(id);
 function dial(id,val,min,max,tick,major,unit,alert){
@@ -90,44 +105,73 @@ function horizon(roll,pitch,ok){
 function f(v,u,sc,dp){return v==null?'--':(v*sc).toFixed(dp||0)+' '+u}
 function row(a,b){return '<tr><td>'+a+'</td><td>'+b+'</td></tr>'}
 const FIX=['NO GPS','NO FIX','2D','3D','DGPS','RTK FLT','RTK FIX'];
+function vario(v,unit,sc,dp){
+ const c=$('va'),g=c.getContext('2d'),w=c.width,h=c.height,top=20,len=200,mid=top+len/2;g.clearRect(0,0,w,h);
+ g.fillStyle='#282c34';g.fillRect(50,top,34,len);
+ if(v!=null){const k=Math.max(-1,Math.min(1,v/5))*len/2;g.fillStyle=v>=0?'#43a047':'#fb8c00';g.fillRect(50,k>=0?mid-k:mid,34,Math.abs(k));}
+ g.fillStyle='#fff';for(let i=-4;i<=4;i++)g.fillRect(i?86:44,mid-i*len/10,i?8:52,i?1:3);
+ g.textAlign='left';g.font='bold 36px system-ui';g.fillText(v==null?'--':(v>0?'+':'')+(v*sc).toFixed(dp),108,mid);
+ g.fillStyle='#9aa';g.font='14px system-ui';g.fillText(unit,110,mid+26);
+}
+function dist(v,au){if(v==null)return '--';const x=v*(AS[au]||1);return au?(x>=5280?(x/5280).toFixed(2)+' mi':x.toFixed(0)+' ft'):(x>=1000?(x/1000).toFixed(1)+' km':x.toFixed(0)+' m');}
+function hms(t){return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')}
 function render(){
  const s=S,ss=SS[s.su]||1,sn=SN[s.su]||'m/s',as=AS[s.au]||1,an=AN[s.au]||'m';
  $('link').textContent=s.link?'LINK OK':'NO LINK';$('link').className='pill '+(s.link?'ok':'bad');
- $('mode').textContent=s.link?(s.nmea?'GPS ONLY':'MODE '+s.mode):'MODE --';
- $('arm').textContent=s.nmea?'':(s.armed?'ARMED':'DISARMED');$('arm').className='pill '+(s.armed?'ok':'warn');
+ $('alert').hidden=!s.alert;$('alert').textContent=s.alert;
+ $('mode').textContent=s.link?(s.nmea?'GPS ONLY':(s.mode?'MODE '+s.mode:SRC[s.src]||'')):'MODE --';
+ $('arm').textContent=s.armk?(s.armed?'ARMED':'DISARMED'):'';$('arm').hidden=!s.armk;$('arm').className='pill '+(s.armed?'ok':'warn');
  horizon(s.roll,s.pitch,s.att);
- const ds=[['d0',s.asp,'masp',s.vfr,s.aOver,'m0'],['d1',s.gs,'mgs',s.gsok,false,'m1']];
- for(const [id,v,mk,ok,al,mid] of ds){
-  const t=ST[s.su]||ST[0],d=dial(id,0,0,SM[s.su],t[0],t[1],sn,al);
+ const ds=[['d0',s.asp,'masp',s.vfr,s.aOver,'m0',s.r0],['d1',s.gs,'mgs',s.gsok,false,'m1',s.r1]];
+ for(const [id,v,mk,ok,al,mid,r] of ds){
+  const d=dial(id,0,0,r[0],r[1],r[2],sn,al);
   needle(d,ok&&s.link?v*ss:null,s[mk]==null?null:s[mk]*ss);
   $(mid).textContent=s[mk]==null?'MAX --':'MAX '+Math.round(s[mk]*ss)+' '+sn;}
- {const t=AT[s.au]||AT[0],d=dial('d2',0,0,AM[s.au],t[0],t[1],an,s.aAlt);
+ {const d=dial('d2',0,0,s.r2[0],s.r2[1],s.r2[2],an,s.aAlt||s.aMin);
   needle(d,s.pos&&s.link?s.alt*as:null,s.malt==null?null:s.malt*as);
   $('m2').textContent=s.malt==null?'MAX --':'MAX '+Math.round(s.malt*as)+' '+an;}
- const cl=s.au?[196.850394,'ft/min']:[1,'m/s'],t=s.flt;
- let hd='--';if(s.home!=null){const v=s.home*as;hd=(s.au?(v>=5280?(v/5280).toFixed(2)+' mi':v.toFixed(0)+' ft'):(v>=1000?(v/1000).toFixed(1)+' km':v.toFixed(0)+' m'))+' @ '+String(Math.round(s.hbrg)).padStart(3,'0')+'°';}
+ const cl=s.au?[196.850394,'ft/min',0]:[1,'m/s',1];
+ vario(s.clok?s.climb:null,cl[1],cl[0],cl[2]);
+ let hd=dist(s.home,s.au);if(s.home!=null)hd+=' @ '+String(Math.round(s.hbrg)).padStart(3,'0')+'°';
+ const red=(t,on)=>on?'<span class="red">'+t+'</span>':t;
  $('st').innerHTML=
-  row('Battery',s.sys&&s.batV!=null?s.batV.toFixed(1)+' V'+(s.batPct>=0?' &nbsp;'+s.batPct+'%':'')+(s.batA!=null?' &nbsp;'+s.batA.toFixed(1)+' A':''):'--')+
-  row('GPS',s.gps?(FIX[s.fix]||'?')+(s.sats>=0?', '+s.sats+' sat':'')+(s.hdop!=null?', HDOP '+s.hdop.toFixed(1):''):'--')+
-  row('Radio',s.radio?'local '+s.rssi+'% / remote '+s.rrssi+'%':'--')+
-  row('Climb',(s.vfr||s.nmea)&&s.link?(s.climb*cl[0]).toFixed(1)+' '+cl[1]:'--')+
-  row('Home',hd)+row('Flight time',s.nmea?'--':String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'))+
-  row('Overspeed','<span class="'+(s.aOver?'red':'')+'">'+(s.aOver?'ALERT':'ok')+'</span>');
+  row('GPS',red(s.aGps?'LOST':(s.gps?(FIX[s.fix]||'?')+(s.sats>=0?', '+s.sats+' sat':'')+(s.hdop!=null?', HDOP '+s.hdop.toFixed(1):''):'--'),s.aGps))+
+  row('Radio',red(s.radio&&s.rssi>=0?(s.rrssi>=0?'local '+s.rssi+'% / remote '+s.rrssi+'%':s.rssi+'%'):'--',s.aSig))+
+  row('Climb',s.clok?(s.climb*cl[0]).toFixed(1)+' '+cl[1]:'--')+
+  row('Home',hd)+row(s.armk?'Flight time':'Moving time',hms(s.flt))+
+  row('Source',s.link?SRC[s.src]||'--':'--')+
+  row('Alert',red(s.alert||'none',!!s.alert));
+ const on=s.sys&&s.link;
+ $('bt').innerHTML=
+  row('Voltage',red(on&&s.batV!=null?s.batV.toFixed(1)+' V':'--',s.aBatt))+
+  row('Charge',on&&s.batPct>=0?s.batPct+'%':'--')+
+  row('Current',on&&s.batA!=null?s.batA.toFixed(1)+' A':'--')+
+  row('Used',s.mah!=null?s.mah+' mAh':'--')+
+  row('Lowest',s.minV!=null?s.minV.toFixed(1)+' V':'--')+
+  (on&&s.cells>1?row('Weakest of '+s.cells+' cells',s.cellV.toFixed(2)+' V'):'')+
+  (on&&s.temp!=null?row('Temperature',s.temp+' °C'):'');
+ const sp=v=>v==null?'--':Math.round(v*ss)+' '+sn;
+ $('fs').innerHTML=row(s.armk?'Flight time':'Moving time',hms(s.flt))+row('Max airspeed',sp(s.masp))+row('Max ground speed',sp(s.mgs))+
+  row('Max altitude',s.malt==null?'--':Math.round(s.malt*as)+' '+an)+row('Distance travelled',dist(s.trip,s.au))+row('Farthest from home',dist(s.far,s.au))+
+  row('Best climb',s.mup==null?'--':(s.mup*cl[0]).toFixed(cl[2])+' '+cl[1])+row('Fastest sink',s.mdn==null?'--':(s.mdn*cl[0]).toFixed(cl[2])+' '+cl[1]);
  if(!formInit){formInit=true;fill();}
 }
+// Settings held in SI units on the unit, shown in the chosen units.
+function shown(v,k){return v>0?Math.round(v*k):v<0?-1:0}
+function fillUnits(){const s=S,su=+$('su').value,au=+$('au').value;
+ $('os').value=shown(s.os,SS[su]);$('aa').value=shown(s.aa,AS[au]);$('mn').value=shown(s.mn,AS[au]);
+ $('sr').value=shown(s.sr,SS[su]);$('ar').value=shown(s.ar,AS[au]);}
 function fill(){const s=S;
- $('su').value=s.su;$('au').value=s.au;
- $('os').value=s.os>0?Math.round(s.os*SS[s.su]):0;$('aa').value=s.aa>0?Math.round(s.aa*AS[s.au]):0;
- $('ba').value=s.ba;$('led').value=s.led;$('scr').value=s.scr;$('bd').value=s.bd;$('ap').value=s.ap;}
+ for(const k of ['su','au','ba','led','scr','bd','ap','pr','lq','ga','bz','vb','xp','mh'])$(k).value=s[k];
+ $('bv').value=s.bv>0?s.bv.toFixed(1):0;fillUnits();}
 async function post(url,body){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});return r.ok}
 $('apply').onclick=async()=>{
- const su=+$('su').value,au=+$('au').value;
- const b=new URLSearchParams({su,au,os:(+$('os').value/SS[su]).toFixed(3),aa:(+$('aa').value/AS[au]).toFixed(2),ba:$('ba').value,led:$('led').value,scr:$('scr').value,bd:$('bd').value,ap:$('ap').value});
- $('msg').textContent=(await post('/api/set',b.toString()))?'Saved':'Failed';setTimeout(()=>$('msg').textContent='',2000);};
+ const su=+$('su').value,au=+$('au').value,si=(id,k)=>{const v=+$(id).value;return v>0?(v/k).toFixed(3):v<0?-1:0};
+ const p={su,au,os:si('os',SS[su]),aa:si('aa',AS[au]),mn:si('mn',AS[au]),sr:si('sr',SS[su]),ar:si('ar',AS[au])};
+ for(const k of ['ba','led','scr','bd','ap','pr','lq','ga','bz','vb','xp','bv','mh'])p[k]=$(k).value;
+ $('msg').textContent=(await post('/api/set',new URLSearchParams(p).toString()))?'Saved':'Failed';setTimeout(()=>$('msg').textContent='',2000);};
 $('rst').onclick=async()=>{await post('/api/resetmax','');};
-$('su').onchange=$('au').onchange=()=>{ // keep the alert numbers meaning the same speed or height
- const s=S,su=+$('su').value,au=+$('au').value;
- $('os').value=s.os>0?Math.round(s.os*SS[su]):0;$('aa').value=s.aa>0?Math.round(s.aa*AS[au]):0;};
+$('su').onchange=$('au').onchange=fillUnits; // keep the numbers meaning the same speed or height
 async function tick(){
  try{const r=await fetch('/api/state',{cache:'no-store'});S=await r.json();render();}
  catch(e){$('link').textContent='NO WIFI';$('link').className='pill bad';}

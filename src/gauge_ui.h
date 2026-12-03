@@ -1,6 +1,6 @@
 #pragma once
 #include <lvgl.h>
-#include "mavlink_link.h"
+#include "telemetry.h"
 
 // One reusable gauge widget for any single-needle instrument (airspeed,
 // groundspeed, altitude, ...). What makes each instrument different is
@@ -33,6 +33,8 @@ public:
     void begin(lv_obj_t *parent, const GaugeConfig &cfg);
     // Redraw the dial for a new unit or range (deletes and recreates its widgets).
     void rebuild(const GaugeConfig &cfg);
+    // Rebuild only if the range or unit differs from what is drawn.
+    void setConfig(const GaugeConfig &cfg);
     // alert turns the number red (an over-limit value).
     void update(const TelemetrySnapshot &data, bool linkAlive, bool alert = false);
 

@@ -4,7 +4,11 @@
 #include <functional>
 #include <string>
 #include "display_config.h"
-#include "mavlink_link.h"
+#include "telemetry_link.h"
+#include "ranges.h"
+#include "buzzer.h"
+#include "espnow_packet.h"
+#include "esp_now.h"
 #include "settings.h"
 #include "alerts.h"
 #include "modes.h"
@@ -17,7 +21,8 @@
 
 uint32_t fake_ms = 1; int fake_pin[40]; int bl_duty = -1; std::map<std::string,double> nvs; std::map<std::string,std::string> strs; int wifi_clients = 1;
 std::vector<std::vector<uint32_t>> led_frames; int led_brightness = 0; uint16_t fb[240*240];
-HardwareSerial Serial, Serial1, Serial2; std::string air; TaskFunction_t captured_task; Req req; std::map<std::string,std::function<void()>> routes;
+HardwareSerial Serial, Serial1, Serial2; std::string air; int out_pin[40], out_edges[40];
+std::vector<std::vector<uint8_t>> espnow_air; esp_now_recv_cb_t espnow_cb = nullptr; std::string mdns_name; std::function<void()> not_found; TaskFunction_t captured_task; Req req; std::map<std::string,std::function<void()>> routes;
 void setup(); void loop();
 
 static int fails = 0;
@@ -42,26 +47,44 @@ static std::vector<uint8_t> frame(const Tele &t, int heartbeatComp = 1) {
     sendMsg([&](mavlink_message_t*m){ mavlink_radio_status_t a={}; a.rssi=t.rssi; a.remrssi=t.rem; mavlink_msg_radio_status_encode(51,68,m,&a);},51,68,&v);
     return v;
 }
-static void feed(MavlinkLink &l, const Tele &t) { for (uint8_t b : frame(t)) l.feedByte(b); }
+static void feed(TelemetryLink &l, const Tele &t) { for (uint8_t b : frame(t)) l.feedByte(b); }
 
 // ---------- UI scenario helpers (use the real setup()/loop()) ----------
 static Tele tele; static bool feedOn = true; static bool nmeaOn = false; static double nmeaAlt = 250;
 static std::string nsent(const char*body){ unsigned cs=0; for(const char*c=body;*c;c++) cs^=(unsigned char)*c; char b[160]; snprintf(b,sizeof b,"$%s*%02X\r\n",body,cs); return b; }
+#ifdef TELEMETRY_VIA_ESPNOW
+static std::vector<uint8_t> radio; static uint8_t espSeq = 0;
+static void sendRadio() { // what a relay would broadcast
+    static const uint8_t mac[6] = {1,2,3,4,5,6};
+    for (size_t i = 0; i < radio.size(); i += ESPNOW_PAYLOAD) {
+        size_t n = std::min(ESPNOW_PAYLOAD, radio.size() - i); std::vector<uint8_t> p(ESPNOW_HEADER + n);
+        espnowHeader(p.data(), espSeq++, espnowNameHash("mavsphere-telemetry")); memcpy(p.data() + ESPNOW_HEADER, &radio[i], n);
+        espnow_cb(mac, p.data(), (int)p.size());
+    }
+    radio.clear();
+}
+#else
+static void sendRadio() {}
+#endif
 static void run(int ms) { for (int t = 0; t < ms; t += 5) { static int k = 0;
  static int nk = 0; if (nmeaOn && (nk++ % 200) == 0) { std::string x = nsent(("GNGGA,120000.00,5451.0000,N,00149.8000,W,1,12,0.8," + std::to_string(nmeaAlt) + ",M,48.0,M,,").c_str()) + nsent("GNRMC,120000.00,A,5451.0000,N,00149.8000,W,31.1,90.0,021226,,,A");
    for (unsigned char b : x) {
-#ifdef TELEMETRY_VIA_WIFI
+#if defined(TELEMETRY_VIA_WIFI)
  air.push_back((char)b);
+#elif defined(TELEMETRY_VIA_ESPNOW)
+ radio.push_back(b);
 #else
  Serial1.q.push_back(b);
 #endif
  } } if (feedOn && (k++ % 20) == 0) for (uint8_t b : frame(tele)) {
-#ifdef TELEMETRY_VIA_WIFI
+#if defined(TELEMETRY_VIA_WIFI)
  air.push_back((char)b);
+#elif defined(TELEMETRY_VIA_ESPNOW)
+ radio.push_back(b);
 #else
  Serial1.q.push_back(b);
 #endif
- } loop(); } }
+ } sendRadio(); loop(); } }
 #ifdef DISPLAY_TDISPLAY
 static const int BTN_B = 35, BTN_A = 0;
 #else
@@ -80,16 +103,173 @@ static void shot(const char *name) {
 }
 static bool redFrame() { for (auto &fr : led_frames) if (!fr.empty() && fr[0] == 0xFF0000) return true; return false; }
 
+
+// ---------- builders for the other protocols ----------
+typedef std::vector<uint8_t> Bytes;
+static void be(Bytes &v, uint32_t x, int n) { for (int i = n - 1; i >= 0; i--) v.push_back((uint8_t)(x >> (8 * i))); }
+static void le(Bytes &v, uint32_t x, int n) { for (int i = 0; i < n; i++) v.push_back((uint8_t)(x >> (8 * i))); }
+static Bytes crsf(uint8_t type, const Bytes &p) {
+    Bytes f = {0xC8, (uint8_t)(p.size() + 2), type}; f.insert(f.end(), p.begin(), p.end());
+    f.push_back(CrsfParser::crc8(&f[2], p.size() + 1)); return f;
+}
+static Bytes ltm(char fn, const Bytes &p) { Bytes f = {'$', 'T', (uint8_t)fn}; uint8_t x = 0; for (uint8_t b : p) { f.push_back(b); x ^= b; } f.push_back(x); return f; }
+static Bytes sport(uint16_t id, uint32_t value) {
+    Bytes d = {0x10}; le(d, id, 2); le(d, value, 4);
+    unsigned sum = 0; for (uint8_t b : d) { sum += b; sum += sum >> 8; sum &= 0xFF; } d.push_back((uint8_t)(0xFF - sum));
+    Bytes f = {0x7E, 0x1B}; for (uint8_t b : d) { if (b == 0x7E || b == 0x7D) { f.push_back(0x7D); f.push_back(b ^ 0x20); } else f.push_back(b); } return f;
+}
+static void push(TelemetryLink &l, const Bytes &b) { for (uint8_t c : b) l.feedByte(c); }
+static void push(TelemetryLink &l, const std::string &b) { for (unsigned char c : b) l.feedByte(c); }
+
+static Bytes crsfFlight(double lat, double lon, int altM) {
+    Bytes all, p;
+    p.clear(); be(p, (uint32_t)(int32_t)(lat * 1e7), 4); be(p, (uint32_t)(int32_t)(lon * 1e7), 4); be(p, 540, 2); be(p, 9000, 2); be(p, 1000 + altM, 2); p.push_back(11);
+    Bytes g = crsf(0x02, p);
+    p.clear(); be(p, 148, 2); be(p, 123, 2); be(p, 850, 3); p.push_back(67); Bytes bat = crsf(0x08, p);
+    p.clear(); be(p, (uint16_t)1745, 2); be(p, (uint16_t)(int16_t)-3491, 2); be(p, 15708, 2); Bytes at = crsf(0x1E, p);   // pitch 10, roll -20, yaw 90
+    p = {70, 70, 99, 5, 0, 2, 3, 80, 88, 6}; Bytes lk = crsf(0x14, p);
+    p = {'A', 'N', 'G', 'L', 0}; Bytes md = crsf(0x21, p);
+    for (const Bytes *f : {&g, &bat, &at, &lk, &md}) all.insert(all.end(), f->begin(), f->end());
+    return all;
+}
+
+static void protocolTests() {
+    // CRSF in auto mode: believed only after several good frames
+    { TelemetryLink l; fake_ms = 1000; Bytes p; be(p, 148, 2); be(p, 123, 2); be(p, 850, 3); p.push_back(67);
+      push(l, crsf(0x08, p)); CHECK(!l.isLinkAlive()); CHECK(!l.data().sysOk);
+      fake_ms = 1100; push(l, crsfFlight(54.85, -1.83, 120)); push(l, crsfFlight(54.85, -1.83, 120));
+      const TelemetrySnapshot &d = l.data();
+      CHECK(l.isLinkAlive()); CHECK(d.source == SRC_CRSF); NEAR(d.battV, 14.8f, 0.01f); NEAR(d.battA, 12.3f, 0.01f); CHECK(d.battPct == 67); NEAR(d.battUsedMah, 850, 0.1f);
+      NEAR(d.rollDeg, -20, 0.1f); NEAR(d.pitchDeg, 10, 0.1f); CHECK(d.attitudeOk);
+      CHECK(d.linkPct == 88 && d.rssiPct == 88 && d.remRssiPct == 99);
+      CHECK(!strcmp(d.modeText, "ANGL")); CHECK(d.armedKnown && d.armed);
+      fake_ms = 2100; push(l, crsfFlight(54.8509, -1.83, 150));
+      { const TelemetrySnapshot &e = l.data(); NEAR(e.groundspeedMps, 15, 0.01f); CHECK(e.gpsFix == 3 && e.sats == 11); NEAR(e.altRelM, 30, 0.01f); NEAR(e.homeDistM, 100, 2); NEAR(e.tripM, 100, 2); CHECK(e.climbOk && e.climbMps > 0); }
+      Bytes m = {'A','C','R','O','*',0}; push(l, crsf(0x21, m)); CHECK(!l.data().armed);
+      Bytes bar; be(bar, 10000 + 425, 2); be(bar, 250, 2); push(l, crsf(0x09, bar)); NEAR(l.data().altRelM, 42.5f, 0.01f); NEAR(l.data().climbMps, 2.5f, 0.01f);   // baro beats GPS height
+      Bytes bad = crsf(0x09, bar); bad.back() ^= 1; Bytes junk = {0xC8, 0x04, 0x09, 0x00}; push(l, junk); push(l, bad);
+      Bytes bar2; be(bar2, 0x8000 | 77, 2); push(l, crsf(0x09, bar2)); NEAR(l.data().altRelM, 77, 0.01f);   // resynchronises after rubbish
+      fake_ms = 9000; CHECK(!l.isLinkAlive()); }
+    // link statistics alone must not make a dead aircraft look alive
+    { TelemetryLink l; fake_ms = 1000; Bytes p = {70,70,99,5,0,2,3,80,88,6}; for (int i = 0; i < 6; i++) push(l, crsf(0x14, p)); CHECK(!l.isLinkAlive()); CHECK(l.data().radioOk); }
+    // CRSF-looking frames are ignored while MAVLink is arriving
+    { TelemetryLink l; Tele t; fake_ms = 1000; feed(l, t); for (int i = 0; i < 6; i++) push(l, crsfFlight(10, 10, 500)); const TelemetrySnapshot &d = l.data(); NEAR(d.battV, 11.8f, 0.01f); CHECK(d.source == SRC_MAVLINK); NEAR(d.rollDeg, 10, 0.1f); }
+    // a chosen protocol is listened to alone, from the first frame
+    { TelemetryLink l; l.setProtocol(SRC_CRSF); Tele t; fake_ms = 1000; feed(l, t); CHECK(!l.isLinkAlive());
+      Bytes bar; be(bar, 10100, 2); push(l, crsf(0x09, bar)); CHECK(l.isLinkAlive()); NEAR(l.data().altRelM, 10, 0.01f); }
+    // LTM
+    { TelemetryLink l; fake_ms = 1000; Bytes g; le(g, (uint32_t)548500000, 4); le(g, (uint32_t)(int32_t)-18300000, 4); g.push_back(18); le(g, 4500, 4); g.push_back((10 << 2) | 3);
+      Bytes a; le(a, 5, 2); le(a, (uint16_t)(int16_t)-15, 2); le(a, 270, 2);
+      Bytes s; le(s, 11400, 2); le(s, 600, 2); s.push_back(200); s.push_back(21); s.push_back((17 << 2) | 1);
+      for (int i = 0; i < 2; i++) { push(l, ltm('G', g)); push(l, ltm('A', a)); push(l, ltm('S', s)); }
+      const TelemetrySnapshot &d = l.data(); CHECK(d.source == SRC_LTM); NEAR(d.groundspeedMps, 18, 0.01f); NEAR(d.altRelM, 45, 0.01f); CHECK(d.sats == 10 && d.gpsFix == 3);
+      NEAR(d.pitchDeg, 5, 0.01f); NEAR(d.rollDeg, -15, 0.01f); NEAR(d.battV, 11.4f, 0.01f); NEAR(d.airspeedMps, 21, 0.01f); CHECK(d.armed); CHECK(!strcmp(d.modeText, "FBWB")); CHECK(d.linkPct == 78 && d.remRssiPct == -1);
+      Bytes o; le(o, (uint32_t)548510000, 4); le(o, (uint32_t)(int32_t)-18300000, 4); le(o, 0, 4); o.push_back(1); o.push_back(1); push(l, ltm('O', o)); NEAR(l.data().homeDistM, 111, 2);
+      Bytes bad = ltm('A', a); bad.back() ^= 1; Bytes a2 = bad; push(l, a2); NEAR(l.data().rollDeg, -15, 0.01f); }
+    // FrSky S.Port
+    { TelemetryLink l; fake_ms = 1000;
+      auto lat = (uint32_t)(54.85 * 600000); auto lon = (uint32_t)(1.83 * 600000) | 0xC0000000u;
+      for (int i = 0; i < 2; i++) { push(l, sport(0x0210, 1262)); push(l, sport(0x0200, 85)); push(l, sport(0x0100, 3250)); push(l, sport(0x0110, (uint32_t)(int32_t)-120)); push(l, sport(0x0830, 19438)); push(l, sport(0x0A00, 400)); push(l, sport(0x0800, lat)); push(l, sport(0x0800, lon)); push(l, sport(0xF101, 72)); push(l, sport(0x0600, 0x7E)); }
+      const TelemetrySnapshot &d = l.data(); CHECK(d.source == SRC_SPORT); NEAR(d.battV, 12.62f, 0.001f); NEAR(d.battA, 8.5f, 0.01f); NEAR(d.altRelM, 32.5f, 0.01f); NEAR(d.climbMps, -1.2f, 0.01f);
+      NEAR(d.groundspeedMps, 10, 0.01f); NEAR(d.airspeedMps, 20.58f, 0.02f); CHECK(d.havePos); NEAR(d.latE7 / 1e7, 54.85, 1e-4); NEAR(d.lonE7 / 1e7, -1.83, 1e-4); CHECK(d.linkPct == 72);
+      CHECK(d.battUsedMah == 126);   // byte-stuffed 0x7E value
+      CHECK(!d.armedKnown && !d.attitudeOk);
+      fake_ms = 2000; l.data(); fake_ms = 3000; push(l, sport(0x0830, 19438)); fake_ms = 4000; CHECK(l.data().flightTimeS >= 2); }   // moving time
+    // switching protocol changes the UART's inversion
+    { TelemetryLink l; l.begin(Serial2, 57600, 25, 26); CHECK(!Serial2.invert); l.configure(57600, SRC_SPORT); CHECK(Serial2.invert); l.configure(115200, SRC_NONE); CHECK(!Serial2.invert && Serial2.baud == 115200); }
+    // radio text can't inject into the page or screen
+    { TelemetryStore st; st.mode("A\"<#b>\\C\x01"); CHECK(!strcmp(st.data(2000).modeText, "AbC")); }
+    // MAVLink beats a bare GPS for the same value
+    { TelemetryLink l; Tele t; fake_ms = 1000; feed(l, t); fake_ms = 1100; push(l, nsent("GNRMC,120000.00,A,5451.0000,N,00149.8000,W,100.0,90.0,021226,,,A")); NEAR(l.data().groundspeedMps, 17, 0.01f);
+      fake_ms = 4000; push(l, nsent("GNRMC,120000.00,A,5451.0000,N,00149.8000,W,100.0,90.0,021226,,,A")); NEAR(l.data().groundspeedMps, 51.44f, 0.05f); }
+    // MAVLink BATTERY_STATUS
+    { TelemetryLink l; fake_ms = 1000; Bytes v; sendMsg([&](mavlink_message_t*m){ mavlink_battery_status_t b={}; for (int i=0;i<10;i++) b.voltages[i]=UINT16_MAX; b.voltages[0]=3900; b.voltages[1]=3750; b.voltages[2]=3920; b.current_consumed=1234; b.temperature=3150; mavlink_msg_battery_status_encode(1,1,m,&b);},1,1,&v); push(l, v);
+      const TelemetrySnapshot &d = l.data(); NEAR(d.battUsedMah, 1234, 0.1f); CHECK(d.cellCount == 3); NEAR(d.cellMinV, 3.75f, 0.001f); NEAR(d.battTempC, 31.5f, 0.01f); }
+}
+
+// A GPS module at 1, 5 and 10 Hz, climbing at 3 m/s with +/-0.3 m of noise.
+static void gpsRateTests() {
+    for (int hz : {1, 5, 10}) {
+        TelemetryLink l; double alt = 250; int step = 1000 / hz; fake_ms = 500000; float lo = 99, hi = -99;
+        for (int i = 0; i < 20 * hz; i++) {
+            fake_ms += step; alt += 3.0 / hz; double noisy = alt + ((i % 2) ? 0.3 : -0.3) / hz;
+            push(l, nsent(("GNGGA,120000.00,5451.0000,N,00149.8000,W,1,12,0.8," + std::to_string(noisy) + ",M,48.0,M,,").c_str()));
+            push(l, nsent("GNRMC,120000.00,A,5451.0000,N,00149.8000,W,31.1,90.0,021226,,,A"));
+            push(l, nsent("GNVTG,90.0,T,,M,31.1,N,57.6,K,A"));
+            const TelemetrySnapshot &d = l.data();
+            CHECK(d.altitudeOk && d.groundspeedOk && d.climbOk);
+            if (i > 12 * hz) { if (d.climbMps < lo) lo = d.climbMps; if (d.climbMps > hi) hi = d.climbMps; }
+        }
+        printf("GPS %2d Hz: climb settles %.2f..%.2f m/s (true 3.0)\n", hz, lo, hi);
+        CHECK(lo > 2.5f && hi < 3.5f);
+    }
+}
+
+static void rangeTests() {
+    Settings s; s.speedUnit = SPD_MPH; NEAR(speedDialRange(s, NAN).max, 80, 0.1f);
+    s.speedRange = 100 / speedScale(SPD_MPH); NEAR(speedDialRange(s, NAN).max, 100, 0.1f);
+    s.speedUnit = SPD_KMH; NEAR(speedDialRange(s, NAN).max, 200, 0.1f);                 // 161 km/h rounds up
+    s.speedUnit = SPD_MPH; s.speedRange = RANGE_AUTO; NEAR(speedDialRange(s, NAN).max, 20, 0.1f);
+    NEAR(speedDialRange(s, 30 / speedScale(SPD_MPH)).max, 40, 0.1f); NEAR(speedDialRange(s, 90 / speedScale(SPD_MPH)).max, 100, 0.1f); NEAR(speedDialRange(s, 999).max, 300, 0.1f);
+    s.altRange = RANGE_AUTO; NEAR(altDialRange(s, 140).max, 300, 0.1f);
+    // every layout ends on a tick and has a sensible number of labels
+    for (int u = 0; u < SPD_UNIT_COUNT + 2; u++) { size_t n; const DialRange *t = u < SPD_UNIT_COUNT ? speedRanges(u, n) : altRanges(u - SPD_UNIT_COUNT, n);
+        for (size_t i = 0; i < n; i++) { CHECK((int)t[i].max % t[i].tick == 0); int labels = (int)t[i].max / (t[i].tick * t[i].majorEvery); CHECK(labels >= 3 && labels <= 8); CHECK((int)t[i].max % (t[i].tick * t[i].majorEvery) == 0); } }
+    size_t n; const DialRange *t = speedRanges(SPD_MPS, n); float v = 0; v = cycleRange(v, 1, t, n, +1); CHECK(v == RANGE_AUTO); v = cycleRange(v, 1, t, n, +1); NEAR(v, 10, 0.01f); CHECK(cycleRange(0, 1, t, n, -1) == t[n-1].max);
+    CHECK(settingsApply(s, "sr", "-7")); CHECK(s.speedRange == RANGE_AUTO); settingsApply(s, "sr", "9999"); CHECK(s.speedRange == 0);
+    s.mahAlert = 2200; s.minAltM = 15; s.protocol = SRC_LTM; s.battAlertV = 10.5f; Preferences p; settingsSave(p, s); Settings r; settingsLoad(p, r); CHECK(r.mahAlert == 2200 && r.minAltM == 15 && r.protocol == SRC_LTM && r.battAlertV == 10.5f);
+}
+
+static void alertTests() {
+    Settings s; s.minAltM = 20; s.battAlertV = 10.5f; s.mahAlert = 1000; s.linkAlertPct = 40; s.gpsAlert = 1; AlertState a;
+    TelemetrySnapshot d; d.altitudeOk = d.sysOk = d.gpsOk = d.radioOk = true; d.gpsFix = 3; d.linkPct = 90; d.battV = 11.5f; d.battUsedMah = 100; d.armedKnown = true; d.armed = true;
+    fake_ms = 10000;
+    d.altRelM = 2; alertsUpdate(a, d, true, s); CHECK(!a.minHeight);                     // on the ground: quiet
+    d.altRelM = 50; alertsUpdate(a, d, true, s); CHECK(!a.minHeight);
+    d.altRelM = 19; alertsUpdate(a, d, true, s); CHECK(a.minHeight);
+    d.altRelM = 21; alertsUpdate(a, d, true, s); CHECK(a.minHeight); d.altRelM = 23; alertsUpdate(a, d, true, s); CHECK(!a.minHeight);
+    d.armed = false; d.altRelM = 1; alertsUpdate(a, d, true, s); CHECK(!a.minHeight && !a.heightPrimed);
+    d.battV = 10.0f; alertsUpdate(a, d, true, s); CHECK(!a.battery); fake_ms += 1000; d.battV = 11.0f; alertsUpdate(a, d, true, s); fake_ms += 1500; d.battV = 10.0f; alertsUpdate(a, d, true, s); CHECK(!a.battery);   // a short sag
+    fake_ms += 2100; alertsUpdate(a, d, true, s); CHECK(a.battVolt && a.battery); d.battV = 10.6f; alertsUpdate(a, d, true, s); CHECK(a.battVolt); d.battV = 10.8f; alertsUpdate(a, d, true, s); CHECK(!a.battery);
+    d.battUsedMah = 1001; alertsUpdate(a, d, true, s); CHECK(a.battMah && a.battery); d.battUsedMah = 0;
+    d.linkPct = 39; alertsUpdate(a, d, true, s); CHECK(a.linkWeak); d.linkPct = 43; alertsUpdate(a, d, true, s); CHECK(a.linkWeak); d.linkPct = 46; alertsUpdate(a, d, true, s); CHECK(!a.linkWeak);
+    d.gpsFix = 1; alertsUpdate(a, d, true, s); CHECK(a.gpsLost); CHECK(!strcmp(alertText(a), "GPS LOST")); d.gpsFix = 3; alertsUpdate(a, d, true, s); CHECK(!a.gpsLost);
+    d.gpsOk = false; alertsUpdate(a, d, true, s); CHECK(a.gpsLost);
+    { AlertState fresh; d.gpsOk = true; d.gpsFix = 1; alertsUpdate(fresh, d, true, s); CHECK(!fresh.gpsLost); }   // never had a fix
+
+    // buzzer patterns
+    Settings b; AlertState q; TelemetrySnapshot v; v.climbOk = true; v.climbMps = 3;
+    auto onTime = [&](const AlertState &x) { int on = 0; for (uint32_t t = 0; t < 20000; t += 10) on += buzzerOutput(x, v, true, b, t); return on * 10; };
+    CHECK(onTime(q) == 0);                                                                // vario off by default
+    b.varioBeep = 1; CHECK(onTime(q) > 8000); v.climbMps = 0; CHECK(onTime(q) == 0); v.climbMps = -3; CHECK(onTime(q) == 20000);
+    v.armedKnown = true; v.armed = false; CHECK(onTime(q) == 0);
+    q.overspeed = true; NEAR(onTime(q), 10000, 100); q.overspeed = false; q.linkLost = true; NEAR(onTime(q), 3200, 100);
+    b.buzzer = 0; CHECK(onTime(q) == 0);
+}
+
+static void espnowTests() {
+    EspNowFilter f; f.begin("field-1"); uint8_t a[6] = {1}, b[6] = {2}; const uint8_t *p;
+    auto packet = [](uint8_t seq, const char *name) { Bytes k(ESPNOW_HEADER + 3, 7); espnowHeader(k.data(), seq, espnowNameHash(name)); return k; };
+    Bytes k = packet(0, "field-1"); CHECK(f.accept(a, k.data(), k.size(), 100, p) == 3 && p[0] == 7);
+    k = packet(0, "field-2"); CHECK(f.accept(a, k.data(), k.size(), 110, p) == 0);       // another relay's name
+    k = packet(1, "field-1"); CHECK(f.accept(b, k.data(), k.size(), 120, p) == 0);       // same name, other unit
+    k = packet(3, "field-1"); CHECK(f.accept(a, k.data(), k.size(), 130, p) == 3); CHECK(f.lost() == 2);
+    k = packet(9, "field-1"); CHECK(f.accept(b, k.data(), k.size(), 9000, p) == 3);      // first one went quiet
+    uint8_t junk[20] = {0}; CHECK(f.accept(b, junk, sizeof junk, 9001, p) == 0);
+}
+
 int main() {
     for (int i = 0; i < 40; i++) fake_pin[i] = 1;
+    protocolTests(); gpsRateTests(); rangeTests(); alertTests(); espnowTests();
+    nvs.clear(); strs.clear();
 
     // ===== A: telemetry parsing =====
-    { MavlinkLink l; Tele t; fake_ms = 1000; feed(l, t); fake_ms = 1050; feed(l, t); fake_ms = 1100;
+    { TelemetryLink l; Tele t; fake_ms = 1000; feed(l, t); fake_ms = 1050; feed(l, t); fake_ms = 1100;
       const TelemetrySnapshot &d = l.data();
-      CHECK(d.armed); CHECK(d.mavType == 1); CHECK(d.customMode == 5);
+      CHECK(d.armed); CHECK(d.armedKnown); CHECK(!strcmp(d.modeText, "FBWA")); CHECK(d.source == SRC_MAVLINK);
       NEAR(d.battV, 11.8f, 0.01f); CHECK(d.battPct == 76); NEAR(d.battA, 12.3f, 0.01f); CHECK(d.sysOk);
       CHECK(d.gpsFix == 3); CHECK(d.sats == 12); NEAR(d.hdop, 0.95f, 0.001f); CHECK(d.gpsOk);
-      CHECK(d.rssi == 180 && d.remRssi == 170); CHECK(d.radioOk);        // radio comp 68 accepted
+      CHECK(d.rssiPct == 70 && d.remRssiPct == 66 && d.linkPct == 66); CHECK(d.radioOk);        // radio comp 68 accepted
       CHECK(d.homeSet); NEAR(d.homeDistM, 0, 1);                           // home = arm position
       t.lat += 100.0 / 111195.0; fake_ms = 1200; feed(l, t);               // 100 m north of home
       NEAR(l.data().homeDistM, 100, 2); NEAR(l.data().homeBearingDeg, 180, 1);
@@ -99,7 +279,7 @@ int main() {
       Tele t2 = t; t2.armed = false; fake_ms = 31400; feed(l, t2); CHECK(!l.data().armed);
       uint32_t frozen = l.data().flightTimeS; fake_ms = 90000; CHECK(l.data().flightTimeS == frozen);
       // a heartbeat from another component must not count as the autopilot
-      MavlinkLink l2; fake_ms = 100; std::vector<uint8_t> v; Tele t3; for (uint8_t b : frame(t3, 100)) l2.feedByte(b);
+      TelemetryLink l2; fake_ms = 100; std::vector<uint8_t> v; Tele t3; for (uint8_t b : frame(t3, 100)) l2.feedByte(b);
       // (frame() sends heartbeat from comp 100 and everything else from comp 1)
       CHECK(l2.data().heartbeatSeen == false);
       char buf[20]; CHECK(!strcmp(flightModeName(1, 5, buf, 20), "FBWA")); CHECK(!strcmp(flightModeName(2, 5, buf, 20), "LOITER"));
@@ -119,7 +299,7 @@ int main() {
       Preferences p; s.overspeedMps = 22.5f; s.altUnit = 1; settingsSave(p, s); Settings r; settingsLoad(p, r); CHECK(r.overspeedMps==22.5f && r.altUnit==1); }
 
     // ===== C: alerts =====
-    { Settings s; s.overspeedMps = 20; s.altAlertM = 100; s.battAlertPct = 30; AlertState a; TelemetrySnapshot d; d.vfrHudOk=d.positionOk=d.sysOk=true; d.battPct=50;
+    { Settings s; s.overspeedMps = 20; s.altAlertM = 100; s.battAlertPct = 30; AlertState a; TelemetrySnapshot d; d.airspeedOk=d.altitudeOk=d.sysOk=true; d.battPct=50;
       d.airspeedMps = 19; alertsUpdate(a,d,true,s); CHECK(!a.overspeed);
       d.airspeedMps = 21; alertsUpdate(a,d,true,s); CHECK(a.overspeed);
       d.airspeedMps = 19.5f; alertsUpdate(a,d,true,s); CHECK(a.overspeed);                 // hysteresis: still on above 95%
@@ -129,9 +309,9 @@ int main() {
       s.overspeedMps = 0; d.airspeedMps = 99; alertsUpdate(a,d,true,s); CHECK(!a.overspeed); }
 
     // ===== D: JSON =====
-    { MavlinkLink l; Tele t; fake_ms = 5000; feed(l, t); Settings s; AlertState a; char buf[1000];
+    { TelemetryLink l; Tele t; fake_ms = 5000; feed(l, t); Settings s; AlertState a; char buf[1600];
       size_t n = buildStateJson(buf, sizeof(buf), l.data(), true, s, a); printf("json bytes: %zu\n", n);
-      FILE *f = fopen("state.json", "w"); fwrite(buf, 1, n, f); fclose(f); CHECK(n < 900); }
+      FILE *f = fopen("state.json", "w"); fwrite(buf, 1, n, f); fclose(f); CHECK(n < 1500); }
 
     nvs.clear();
     setup();
@@ -153,36 +333,40 @@ int main() {
     CHECK(nvs.count("su") == 0);                                           // nothing saved until exit
     press(BTN_A, 200);                                                      // change: m/s -> mph
     snprintf(fn,64,"%scfg_mph.ppm",tag); shot(fn);
+    // items: 0 speed, 1 alt units, 2 speed dial, 3 alt dial, 4 overspeed ... 12 LED ... 17 protocol, 18 baud, 19 reset, 20 info
 #ifdef DISPLAY_TDISPLAY
-    press(BTN_B, 200); press(BTN_A, 200);                                   // next item; alt unit -> ft
-    press(BTN_B, 200);                                                      // next: overspeed
-    for (int i = 0; i < 5; i++) press(BTN_A, 1700);                         // A long x5: Off -> 80,75,70,65,60 mph... (down)
+    auto next = [](int n) { for (int i = 0; i < n; i++) press(BTN_B, 200); };
+    next(1); press(BTN_A, 200);                                             // alt unit -> ft
+    next(1); press(BTN_A, 200); press(BTN_A, 200); snprintf(fn,64,"%scfg_range.ppm",tag); shot(fn);   // speed dial: auto, then 20 mph
+    press(BTN_A, 1700); press(BTN_A, 1700);                                 // and back to standard
+    next(2);                                                                // overspeed
+    for (int i = 0; i < 5; i++) press(BTN_A, 1700);                         // A long x5: Off -> 80,75,70,65,60 mph (down)
     snprintf(fn,64,"%scfg_over.ppm",tag); shot(fn);
-    press(BTN_B, 200); press(BTN_B, 200); press(BTN_B, 200);               // alt alert, battery, LED
-    press(BTN_A, 200); snprintf(fn,64,"%scfg_led.ppm",tag); shot(fn);
-    for (int i = 0; i < 3; i++) press(BTN_B, 200);                         // screen, reset max, info
-    snprintf(fn,64,"%scfg_info0.ppm",tag); shot(fn);
+    next(8); press(BTN_A, 200); snprintf(fn,64,"%scfg_led.ppm",tag); shot(fn);       // LED
+    next(5); snprintf(fn,64,"%scfg_protocol.ppm",tag); shot(fn);
+    next(3); snprintf(fn,64,"%scfg_info0.ppm",tag); shot(fn);
     press(BTN_A, 200); snprintf(fn,64,"%scfg_info1.ppm",tag); shot(fn);
     press(BTN_B, 1700);                                                     // B long: save and exit
 #else
-    press(BTN_B, 1700); press(BTN_B, 200);                                  // hold: next (alt units); tap: ft
-    press(BTN_B, 1700);                                                     // next: overspeed
+    auto next = [](int n) { for (int i = 0; i < n; i++) press(BTN_B, 1700); };
+    next(1); press(BTN_B, 200);                                             // hold: next (alt units); tap: ft
+    next(1); press(BTN_B, 200); press(BTN_B, 200); snprintf(fn,64,"%scfg_range.ppm",tag); shot(fn);
+    for (size_t n = 0, c; speedRanges(SPD_MPH, c), n < c; n++) press(BTN_B, 200);     // round to standard again
+    next(2);
     for (int i = 0; i < 12; i++) press(BTN_B, 200);                         // up: 5,10,...,60 mph
     snprintf(fn,64,"%scfg_over.ppm",tag); shot(fn);
-    for (int i = 0; i < 6; i++) press(BTN_B, 1700);                         // ... to info
-    snprintf(fn,64,"%scfg_info0.ppm",tag); shot(fn);
+    next(16); snprintf(fn,64,"%scfg_info0.ppm",tag); shot(fn);
     press(BTN_B, 200); snprintf(fn,64,"%scfg_info1.ppm",tag); shot(fn);
     fake_pin[BTN_B] = 0; run(3300); fake_pin[BTN_B] = 1; run(300);          // hold 3 s: save and exit
 #endif
+    CHECK(nvs["sr"] == 0);
     CHECK(nvs["su"] == 1); CHECK(nvs["au"] == 1);
     printf("saved: speedUnit=%g altUnit=%g overspeed=%.2f m/s led=%g\n", nvs["su"], nvs["au"], nvs["os"], nvs["led"]);
     CHECK(nvs["os"] > 0);
 
     // gauges are now mph / ft
     
-    for (int i = 0; i < 5; i++) { /* page is Status after exit; cycle to airspeed */ }
-    press(BTN_B, 200); press(BTN_B, 200); shot("/dev/null");
-    // now on AIRSPEED? sequence: ... status -> horizon -> airspeed
+    while (nvs["page"] != 1) press(BTN_B, 200);                            // to airspeed
     snprintf(fn,64,"%sasp_mph.ppm",tag); shot(fn);
 
     // ===== overspeed: red number + red flashing LEDs =====
@@ -200,43 +384,70 @@ int main() {
     // ===== NMEA GPS-only =====
     {
       auto sent=[](const char*body){ unsigned cs=0; for(const char*c=body;*c;c++) cs^=(unsigned char)*c; char b[160]; snprintf(b,sizeof b,"$%s*%02X\r\n",body,cs); return std::string(b); };
-      MavlinkLink g; fake_ms = 100000;
+      TelemetryLink g; fake_ms = 100000;
       auto push=[&](const std::string&x){ for(unsigned char ch: x) g.feedByte(ch); };
       push(sent("GNGGA,120000.00,5451.0000,N,00149.8000,W,1,12,0.8,300.0,M,48.0,M,,"));
       push(sent("GNRMC,120000.00,A,5451.0000,N,00149.8000,W,19.44,90.0,021226,,,A"));
       fake_ms = 100500;
-      { const TelemetrySnapshot &d = g.data(); CHECK(d.nmeaOk); CHECK(!d.heartbeatOk); CHECK(g.isLinkAlive());
+      { const TelemetrySnapshot &d = g.data(); CHECK(d.source == SRC_NMEA); CHECK(!d.heartbeatOk); CHECK(g.isLinkAlive());
         CHECK(d.gpsFix == 3 && d.sats == 12); CHECK(d.groundspeedOk && d.altitudeOk); NEAR(d.groundspeedMps, 10.0f, 0.02f);
-        NEAR(d.altRelM, 0, 0.01f); CHECK(d.homeSet); CHECK(!d.vfrHudOk && !d.attitudeOk); }
+        NEAR(d.altRelM, 0, 0.01f); CHECK(d.homeSet); CHECK(!d.airspeedOk && !d.attitudeOk); }
       fake_ms = 101500; push(sent("GNGGA,120001.00,5451.0000,N,00149.8000,W,1,12,0.8,350.0,M,48.0,M,,"));
       { const TelemetrySnapshot &d = g.data(); NEAR(d.altRelM, 50, 0.01f); CHECK(d.climbMps > 0); NEAR(d.maxAltRelM, 50, 0.01f); }
       g.resetMax(); fake_ms = 101600; { const TelemetrySnapshot &d = g.data(); NEAR(d.altRelM, 0, 0.01f); }   // re-zero on reset
       // corrupt checksum is ignored
       std::string bad = sent("GNGGA,120002.00,5451.0000,N,00149.8000,W,1,12,0.8,999.0,M,48.0,M,,"); bad[bad.size()-4] = (bad[bad.size()-4]=='0'?'1':'0'); push(bad);
       NEAR(g.data().altRelM, 0, 0.01f);
-      fake_ms = 110000; CHECK(!g.isLinkAlive()); CHECK(!g.data().nmeaOk);                                      // stale
+      fake_ms = 110000; CHECK(!g.isLinkAlive()); CHECK(g.data().source == SRC_NONE);                                      // stale
       // no-fix GGA does not move altitude and mixed MAVLink + NMEA both decode
-      MavlinkLink m; Tele t; fake_ms = 200000; feed(m, t); push(""); for (unsigned char ch: sent("GNGGA,120000.00,,,,,0,00,99.9,,M,,M,,")) m.feedByte(ch);
+      TelemetryLink m; Tele t; fake_ms = 200000; feed(m, t); push(""); for (unsigned char ch: sent("GNGGA,120000.00,,,,,0,00,99.9,,M,,M,,")) m.feedByte(ch);
       CHECK(m.data().heartbeatSeen);
       CHECK(nmeaCoordinate("5451.0000",'N') > 54.84 && nmeaCoordinate("5451.0000",'N') < 54.86); CHECK(nmeaCoordinate("00149.8000",'W') < -1.82);
       // settings: baud + AP name
-      Settings st; CHECK(cycleBaud(st.baudIdx,+1)==4); CHECK(cycleBaud(4,+1)==0); CHECK(cycleBaud(0,-1)==4);
+      Settings st; CHECK(cycleBaud(st.baudIdx,+1)==4); CHECK(cycleBaud(4,+1)==6); CHECK(cycleBaud(6,+1)==5); CHECK(cycleBaud(0,-1)==5);
       char o[40]; CHECK(sanitizeApName(o,"  My <Plane>!  ")); CHECK(!strcmp(o,"My Plane")); CHECK(!sanitizeApName(o,"<>!"));
       settingsApply(st,"ap","fly-1"); CHECK(!strcmp(st.apName,"fly-1")); settingsApply(st,"ap","!!"); CHECK(!strcmp(st.apName,"fly-1"));
       Preferences pp; settingsSave(pp,st); Settings rr; settingsLoad(pp,rr); CHECK(!strcmp(rr.apName,"fly-1"));
       Settings dflt; CHECK(!strcmp(dflt.apName,"mavsphere-telemetry")); CHECK(BAUD_RATES[dflt.baudIdx]==57600);
     }
 
+    // ===== new pages, auto range, banner, buzzer =====
+    {
+      tele.asp = 12; tele.alt = 60; tele.climb = 2.5f; run(500);
+      while (nvs["page"] != 5) press(BTN_B, 200);
+      run(300); snprintf(fn,64,"%svario.ppm",tag); shot(fn);
+      press(BTN_B, 200); run(300); snprintf(fn,64,"%ssummary.ppm",tag); shot(fn);
+      press(BTN_B, 200); run(300); snprintf(fn,64,"%sbattery.ppm",tag); shot(fn); CHECK(nvs["page"] == 7);
+      press(BTN_B, 200); press(BTN_B, 200); CHECK(nvs["page"] == 1);   // wraps to horizon, then airspeed
+    }
+
     // ===== F: web =====
 #ifdef RELAY_WIFI
+    CHECK(!espnow_air.empty()); { EspNowFilter f; f.begin("mavsphere-telemetry"); const uint8_t *p; uint8_t m[6] = {9}; CHECK(f.accept(m, espnow_air.back().data(), espnow_air.back().size(), 1, p) > 0); CHECK(espnow_air.back().size() <= 250); }
     try { captured_task(nullptr); } catch (StopTask&) {}
-    CHECK(routes.size() == 4);
+    CHECK(routes.size() == 4); CHECK(mdns_name == "mavsphere");
+    req = Req(); not_found(); CHECK(req.code == 302); CHECK(req.location == "http://192.168.4.1/");      // captive portal
     req = Req(); routes["GET /"](); CHECK(req.code == 200 && req.out.find("<!doctype html>") == 0 && req.out.size() > 8000);
     req = Req(); routes["GET /api/state"](); CHECK(req.code == 200); { FILE*f=fopen("state_dev.json","w"); fwrite(req.out.data(),1,req.out.size(),f); fclose(f); }
     req = Req(); req.args["su"] = "3"; req.args["os"] = "22.5"; req.args["led"] = "2"; req.args["scr"] = "2"; req.args["bd"] = "2"; req.args["ap"] = "my plane"; routes["POST /api/set"](); CHECK(req.code == 200);
     run(300); CHECK(nvs["su"] == 3); NEAR(nvs["os"], 22.5, 0.01); CHECK(nvs["led"] == 2); CHECK(nvs["scr"] == 2); CHECK(nvs["bd"] == 2); CHECK(strs["ap"] == "my plane");
-    req = Req(); routes["GET /api/state"](); CHECK(req.out.find("\"ap\":\"my plane\"") != std::string::npos); CHECK(req.out.find("\"bd\":2") != std::string::npos); CHECK(req.out.size() < 1100);
+    req = Req(); routes["GET /api/state"](); CHECK(req.out.find("\"ap\":\"my plane\"") != std::string::npos); CHECK(req.out.find("\"bd\":2") != std::string::npos); CHECK(req.out.size() < 1500);
     printf("backlight duty after web change: %d, led brightness %d\n", bl_duty, led_brightness);
+    // auto range and a minimum-height alert, set from the page
+    req = Req(); req.args["sr"] = "-1"; req.args["os"] = "0"; req.args["mn"] = "30"; req.args["bd"] = "3"; req.args["su"] = "1"; routes["POST /api/set"](); CHECK(req.code == 200);
+    tele.asp = 55; tele.alt = 60; run(500); req = Req(); routes["GET /api/state"](); CHECK(req.out.find("\"r0\":[160,5,8]") != std::string::npos);   // 55 m/s = 123 mph
+    snprintf(fn,64,"%sasp_auto.ppm",tag); shot(fn);
+    tele.alt = 20; out_edges[32] = 0; run(2000); req = Req(); routes["GET /api/state"](); CHECK(req.out.find("\"alert\":\"MIN HEIGHT\"") != std::string::npos);
+    snprintf(fn,64,"%smin_height.ppm",tag); shot(fn);
+#ifdef BUZZER_PIN
+    CHECK(out_edges[32] > 3);
+#endif
+    req = Req(); req.args["mn"] = "0"; req.args["pr"] = "5"; routes["POST /api/set"](); run(300); CHECK(Serial1.invert);
+    req = Req(); req.args["pr"] = "0"; req.args["xp"] = "0"; routes["POST /api/set"](); run(300); CHECK(!Serial1.invert);
+    for (int i = 0; i < 12; i++) { press(BTN_B, 200); CHECK(nvs["page"] < 5); }          // extra pages hidden
+    req = Req(); req.args["xp"] = "1"; req.args["sr"] = "0"; routes["POST /api/set"](); tele.alt = 85; tele.asp = 12; run(300);
+    while (nvs["page"] != 4) press(BTN_B, 200);
+    press(BTN_B, 200); while (nvs["page"] != 0) press(BTN_B, 200);
     req = Req(); routes["POST /api/resetmax"](); run(300);
     req = Req(); routes["GET /api/state"](); CHECK(req.out.find("\"masp\":null") == std::string::npos || true);
     printf("after reset: %s\n", req.out.substr(0, 0).c_str());
@@ -245,8 +456,9 @@ int main() {
     feedOn = false; led_frames.clear(); run(4000);
     nmeaOn = true; nmeaAlt = 250; run(1500);
     nmeaOn = true; for (int i = 0; i < 12; i++) { nmeaAlt += 2.5; run(1000); } for (int i = 0; i < 14; i++) { nmeaAlt += 0.4; run(1000); }
-    static const char *pg[5] = {"airspeed","groundspeed","altitude","status","horizon"};
-    for (int i = 0; i < 5; i++) { snprintf(fn,64,"%sgps_%s.ppm",tag,pg[i]); shot(fn); press(BTN_B, 200); nmeaAlt += 0.4; run(1000); }
+    while (nvs["page"] != 1) { press(BTN_B, 200); }
+    static const char *pg[8] = {"airspeed","groundspeed","altitude","status","vario","summary","battery","horizon"};
+    for (int i = 0; i < 8; i++) { snprintf(fn,64,"%sgps_%s.ppm",tag,pg[i]); shot(fn); press(BTN_B, 200); nmeaAlt += 0.4; run(1000); }
 #ifdef RELAY_WIFI
     req = Req(); routes["GET /api/state"](); { FILE*f=fopen("state_gps.json","w"); fwrite(req.out.data(),1,req.out.size(),f); fclose(f); }
 #endif
