@@ -19,13 +19,17 @@ struct Out {
         if (isnan(v) || isinf(v)) raw("\"%s\":null,", key);
         else raw("\"%s\":%.*f,", key, dp, v);
     }
+    void deg(const char *key, bool ok, int32_t e7) {
+        if (ok) raw("\"%s\":%.7f,", key, e7 * 1e-7);
+        else raw("\"%s\":null,", key);
+    }
     void i(const char *key, int v) { raw("\"%s\":%d,", key, v); }
     void range(const char *key, const DialRange &r) { raw("\"%s\":[%.0f,%d,%d],", key, r.max, r.tick, r.majorEvery); }
 };
 }
 
 size_t buildStateJson(char *buf, size_t n, const TelemetrySnapshot &d, bool linkAlive,
-                      const Settings &s, const AlertState &a) {
+                      const Settings &s, const AlertState &a, const LastSeen &last) {
     Out o(buf, n);
     o.raw("{");
     o.i("link", linkAlive);
@@ -60,6 +64,21 @@ size_t buildStateJson(char *buf, size_t n, const TelemetrySnapshot &d, bool link
     o.i("armk", d.armedKnown);
     o.i("armed", d.armed);
     o.i("flt", (int)d.flightTimeS);
+    bool live = linkAlive && d.havePos && d.posOk;
+    o.deg("lat", live, d.latE7);
+    o.deg("lon", live, d.lonE7);
+    // Where it was last seen in flight.
+    o.i("lv", last.valid);
+    o.i("lost", last.lost);
+    o.i("lsav", last.saved);
+    o.deg("llat", last.valid, last.latE7);
+    o.deg("llon", last.valid, last.lonE7);
+    float ldist = NAN, lbrg = NAN;
+    if (last.valid && last.homeSet) geoVector(last.homeLatE7, last.homeLonE7, last.latE7, last.lonE7, ldist, lbrg);
+    o.num("ldist", ldist, 0);
+    o.num("lbrg", lbrg, 0);
+    o.num("lalt", last.valid ? last.altRelM : NAN, 0);
+    o.i("lage", last.valid && !last.saved ? (int)((millis() - last.seenMs) / 1000) : -1);
     o.num("home", d.homeDistM, 0);
     o.num("hbrg", d.homeBearingDeg, 0);
     o.num("trip", d.havePos ? d.tripM : NAN, 0);
@@ -102,6 +121,7 @@ size_t buildStateJson(char *buf, size_t n, const TelemetrySnapshot &d, bool link
     o.i("bz", s.buzzer);
     o.i("vb", s.varioBeep);
     o.i("xp", s.extraPages);
+    o.i("af", s.autoFind);
     o.raw("\"ap\":\"%s\"}", s.apName);
     return o.len;
 }

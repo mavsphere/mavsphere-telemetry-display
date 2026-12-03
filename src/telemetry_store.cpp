@@ -274,5 +274,6 @@ const TelemetrySnapshot &TelemetryStore::data(uint32_t staleAfterMs) {
     s_.sysOk = fresh(batt_, staleAfterMs);
     s_.gpsOk = fresh(gps_, staleAfterMs);
     s_.radioOk = fresh(link_, staleAfterMs);
+    s_.posOk = fresh(pos_, staleAfterMs);
     return s_;
 }

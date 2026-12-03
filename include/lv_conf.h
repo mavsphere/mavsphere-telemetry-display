@@ -35,6 +35,7 @@
 #define LV_USE_LABEL 1
 #define LV_USE_CANVAS 1
 #define LV_USE_LINE 1
+#define LV_USE_QRCODE 1 /* the find page's map code */
 #define LV_USE_METER 1  /* used by the airspeed/groundspeed/altitude gauges */
 
 #endif /* LV_CONF_H */

@@ -7,6 +7,7 @@
 #include "telemetry_link.h"
 #include "ranges.h"
 #include "buzzer.h"
+#include "lost.h"
 #include "espnow_packet.h"
 #include "esp_now.h"
 #include "settings.h"
@@ -187,6 +188,39 @@ static void protocolTests() {
       const TelemetrySnapshot &d = l.data(); NEAR(d.battUsedMah, 1234, 0.1f); CHECK(d.cellCount == 3); NEAR(d.cellMinV, 3.75f, 0.001f); NEAR(d.battTempC, 31.5f, 0.01f); }
 }
 
+static void lostTests() {
+    // geometry
+    { float m, b; geoVector(548500000, -18300000, 548510000, -18300000, m, b); NEAR(m, 111.2, 1); NEAR(b, 0, 0.5);
+      geoVector(548500000, -18300000, 548500000, -18310000, m, b); NEAR(m, 64, 1); NEAR(b, 270, 0.5);
+      CHECK(!strcmp(compassPoint(0), "N") && !strcmp(compassPoint(44), "NE") && !strcmp(compassPoint(350), "N") && !strcmp(compassPoint(270), "W")); }
+    nvs.clear(); strs.clear();
+    Preferences p;
+    TelemetrySnapshot d; d.source = SRC_MAVLINK; d.havePos = d.posOk = d.homeSet = true; d.haveGps = d.gpsOk = true; d.gpsFix = 3; d.armedKnown = true;
+    d.latE7 = d.homeLatE7 = 548500000; d.lonE7 = d.homeLonE7 = -18300000; d.homeDistM = 0; d.hdgDeg = 90;
+    // on the ground: nothing kept, switching off is not a loss
+    { LostTracker t; t.update(d, true, 1000, p); t.update(d, false, 4000, p); CHECK(!t.last().valid && !t.last().lost); CHECK(!t.autoShowDue(60000)); CHECK(!strs.count("lost")); }
+    // flying, then the link drops
+    { LostTracker t; d.armed = true; d.latE7 = 548530000; d.homeDistM = 333; d.altRelM = 40; int w = Preferences::writes();
+      t.update(d, true, 1000, p); CHECK(Preferences::writes() == w + 1);                     // first position saved
+      for (int i = 1; i <= 600; i++) { d.latE7 += 100; t.update(d, true, 1000 + i * 100, p); }
+      CHECK(Preferences::writes() <= w + 3);                                                 // flash is written sparingly
+      t.update(d, false, 70000, p); CHECK(t.last().lost); CHECK(t.last().latE7 == 548590000);
+      CHECK(!t.autoShowDue(75000)); CHECK(t.autoShowDue(80000)); CHECK(!t.autoShowDue(90000));
+      t.update(d, true, 91000, p); CHECK(!t.last().lost); }
+    // after a power cycle the position is still there, and a powered-up aircraft on the bench doesn't wipe it
+    { LostTracker t; t.load(p); CHECK(t.last().valid && t.last().saved && !t.last().lost); CHECK(t.last().latE7 == 548590000); NEAR(t.last().altRelM, 40, 0.1f);
+      TelemetrySnapshot g = d; g.armed = false; g.altRelM = 0; g.homeDistM = 0; g.latE7 = 548500000;
+      t.update(g, true, 1000, p); t.update(g, false, 5000, p); CHECK(t.last().latE7 == 548590000 && !t.last().lost); }
+    // a crash that disarms far from home still counts; GPS lost keeps the last good position
+    { LostTracker t; d.armed = false; d.altRelM = 0; d.latE7 = 548520000; d.homeDistM = 222; t.update(d, true, 1000, p);
+      TelemetrySnapshot g = d; g.gpsFix = 1; g.latE7 = 548000000; t.update(g, true, 2000, p); CHECK(t.last().latE7 == 548520000);
+      t.update(g, false, 5000, p); CHECK(t.last().lost && t.last().latE7 == 548520000); }
+    // a short dropout never brings the page up
+    { LostTracker t; t.update(d, true, 1000, p); t.update(d, false, 4000, p); t.update(d, true, 9000, p); t.update(d, true, 30000, p); CHECK(!t.autoShowDue(40000)); }
+    // course is only trusted from a GPS while moving
+    { TelemetrySnapshot g; g.hdgDeg = 10; g.source = SRC_NMEA; g.groundspeedOk = true; g.groundspeedMps = 0.5f; CHECK(!headingUsable(g)); g.groundspeedMps = 8; CHECK(headingUsable(g)); }
+}
+
 // A GPS module at 1, 5 and 10 Hz, climbing at 3 m/s with +/-0.3 m of noise.
 static void gpsRateTests() {
     for (int hz : {1, 5, 10}) {
@@ -260,7 +294,7 @@ static void espnowTests() {
 
 int main() {
     for (int i = 0; i < 40; i++) fake_pin[i] = 1;
-    protocolTests(); gpsRateTests(); rangeTests(); alertTests(); espnowTests();
+    protocolTests(); gpsRateTests(); rangeTests(); alertTests(); espnowTests(); lostTests();
     nvs.clear(); strs.clear();
 
     // ===== A: telemetry parsing =====
@@ -309,9 +343,9 @@ int main() {
       s.overspeedMps = 0; d.airspeedMps = 99; alertsUpdate(a,d,true,s); CHECK(!a.overspeed); }
 
     // ===== D: JSON =====
-    { TelemetryLink l; Tele t; fake_ms = 5000; feed(l, t); Settings s; AlertState a; char buf[1600];
-      size_t n = buildStateJson(buf, sizeof(buf), l.data(), true, s, a); printf("json bytes: %zu\n", n);
-      FILE *f = fopen("state.json", "w"); fwrite(buf, 1, n, f); fclose(f); CHECK(n < 1500); }
+    { TelemetryLink l; Tele t; fake_ms = 5000; feed(l, t); Settings s; AlertState a; char buf[2000]; LastSeen seen;
+      size_t n = buildStateJson(buf, sizeof(buf), l.data(), true, s, a, seen); printf("json bytes: %zu\n", n);
+      FILE *f = fopen("state.json", "w"); fwrite(buf, 1, n, f); fclose(f); CHECK(n < 1900); }
 
     nvs.clear();
     setup();
@@ -333,7 +367,7 @@ int main() {
     CHECK(nvs.count("su") == 0);                                           // nothing saved until exit
     press(BTN_A, 200);                                                      // change: m/s -> mph
     snprintf(fn,64,"%scfg_mph.ppm",tag); shot(fn);
-    // items: 0 speed, 1 alt units, 2 speed dial, 3 alt dial, 4 overspeed ... 12 LED ... 17 protocol, 18 baud, 19 reset, 20 info
+    // items: 0 speed, 1 alt units, 2 speed dial, 3 alt dial, 4 overspeed ... 12 LED ... 17 auto find, 18 protocol, 19 baud, 20 reset, 21 info
 #ifdef DISPLAY_TDISPLAY
     auto next = [](int n) { for (int i = 0; i < n; i++) press(BTN_B, 200); };
     next(1); press(BTN_A, 200);                                             // alt unit -> ft
@@ -343,7 +377,7 @@ int main() {
     for (int i = 0; i < 5; i++) press(BTN_A, 1700);                         // A long x5: Off -> 80,75,70,65,60 mph (down)
     snprintf(fn,64,"%scfg_over.ppm",tag); shot(fn);
     next(8); press(BTN_A, 200); snprintf(fn,64,"%scfg_led.ppm",tag); shot(fn);       // LED
-    next(5); snprintf(fn,64,"%scfg_protocol.ppm",tag); shot(fn);
+    next(6); snprintf(fn,64,"%scfg_protocol.ppm",tag); shot(fn);
     next(3); snprintf(fn,64,"%scfg_info0.ppm",tag); shot(fn);
     press(BTN_A, 200); snprintf(fn,64,"%scfg_info1.ppm",tag); shot(fn);
     press(BTN_B, 1700);                                                     // B long: save and exit
@@ -355,7 +389,7 @@ int main() {
     next(2);
     for (int i = 0; i < 12; i++) press(BTN_B, 200);                         // up: 5,10,...,60 mph
     snprintf(fn,64,"%scfg_over.ppm",tag); shot(fn);
-    next(16); snprintf(fn,64,"%scfg_info0.ppm",tag); shot(fn);
+    next(17); snprintf(fn,64,"%scfg_info0.ppm",tag); shot(fn);
     press(BTN_B, 200); snprintf(fn,64,"%scfg_info1.ppm",tag); shot(fn);
     fake_pin[BTN_B] = 0; run(3300); fake_pin[BTN_B] = 1; run(300);          // hold 3 s: save and exit
 #endif
@@ -418,7 +452,26 @@ int main() {
       run(300); snprintf(fn,64,"%svario.ppm",tag); shot(fn);
       press(BTN_B, 200); run(300); snprintf(fn,64,"%ssummary.ppm",tag); shot(fn);
       press(BTN_B, 200); run(300); snprintf(fn,64,"%sbattery.ppm",tag); shot(fn); CHECK(nvs["page"] == 7);
+      press(BTN_B, 200); CHECK(nvs["page"] == 8); press(BTN_B, 200); CHECK(nvs["page"] == 9);   // find, map
       press(BTN_B, 200); press(BTN_B, 200); CHECK(nvs["page"] == 1);   // wraps to horizon, then airspeed
+    }
+
+    // ===== lost aircraft, on the device =====
+    {
+      tele.armed = true; tele.lat = 54.8530; tele.lon = -1.8250; tele.alt = 60; run(1500);          // about 460 m out
+      while (nvs["page"] != 8) press(BTN_B, 200);
+      run(300); snprintf(fn,64,"%sfind_home.ppm",tag); shot(fn);
+      while (nvs["page"] != 1) press(BTN_B, 200);
+      int before = Preferences::writes();
+      feedOn = false; run(5000); CHECK(strs.count("lost"));                                          // saved as the link goes
+      CHECK(Preferences::writes() - before <= 1);
+      run(9000); snprintf(fn,64,"%sfind_lost.ppm",tag); shot(fn);                                    // came up by itself
+      CHECK(nvs["page"] == 1);                                                                       // not saved as the choice
+      press(BTN_B, 200); run(300); CHECK(nvs["page"] == 9); snprintf(fn,64,"%smap_lost.ppm",tag); shot(fn);   // so the next page is the map
+      feedOn = true; run(1000); while (nvs["page"] != 1) press(BTN_B, 200);
+      feedOn = false; run(14000); feedOn = true; run(1000);                                          // recovers: back where we were
+      press(BTN_B, 200); CHECK(nvs["page"] == 2); while (nvs["page"] != 1) press(BTN_B, 200);
+      tele.lat = 54.85; tele.lon = -1.83; run(1000);
     }
 
     // ===== F: web =====
@@ -431,7 +484,7 @@ int main() {
     req = Req(); routes["GET /api/state"](); CHECK(req.code == 200); { FILE*f=fopen("state_dev.json","w"); fwrite(req.out.data(),1,req.out.size(),f); fclose(f); }
     req = Req(); req.args["su"] = "3"; req.args["os"] = "22.5"; req.args["led"] = "2"; req.args["scr"] = "2"; req.args["bd"] = "2"; req.args["ap"] = "my plane"; routes["POST /api/set"](); CHECK(req.code == 200);
     run(300); CHECK(nvs["su"] == 3); NEAR(nvs["os"], 22.5, 0.01); CHECK(nvs["led"] == 2); CHECK(nvs["scr"] == 2); CHECK(nvs["bd"] == 2); CHECK(strs["ap"] == "my plane");
-    req = Req(); routes["GET /api/state"](); CHECK(req.out.find("\"ap\":\"my plane\"") != std::string::npos); CHECK(req.out.find("\"bd\":2") != std::string::npos); CHECK(req.out.size() < 1500);
+    req = Req(); routes["GET /api/state"](); CHECK(req.out.find("\"ap\":\"my plane\"") != std::string::npos); CHECK(req.out.find("\"bd\":2") != std::string::npos); CHECK(req.out.size() < 1900);
     printf("backlight duty after web change: %d, led brightness %d\n", bl_duty, led_brightness);
     // auto range and a minimum-height alert, set from the page
     req = Req(); req.args["sr"] = "-1"; req.args["os"] = "0"; req.args["mn"] = "30"; req.args["bd"] = "3"; req.args["su"] = "1"; routes["POST /api/set"](); CHECK(req.code == 200);
@@ -444,7 +497,7 @@ int main() {
 #endif
     req = Req(); req.args["mn"] = "0"; req.args["pr"] = "5"; routes["POST /api/set"](); run(300); CHECK(Serial1.invert);
     req = Req(); req.args["pr"] = "0"; req.args["xp"] = "0"; routes["POST /api/set"](); run(300); CHECK(!Serial1.invert);
-    for (int i = 0; i < 12; i++) { press(BTN_B, 200); CHECK(nvs["page"] < 5); }          // extra pages hidden
+    for (int i = 0; i < 12; i++) { press(BTN_B, 200); CHECK(nvs["page"] < 5 || nvs["page"] >= 8); }   // extra pages hidden, find stays
     req = Req(); req.args["xp"] = "1"; req.args["sr"] = "0"; routes["POST /api/set"](); tele.alt = 85; tele.asp = 12; run(300);
     while (nvs["page"] != 4) press(BTN_B, 200);
     press(BTN_B, 200); while (nvs["page"] != 0) press(BTN_B, 200);
@@ -457,8 +510,8 @@ int main() {
     nmeaOn = true; nmeaAlt = 250; run(1500);
     nmeaOn = true; for (int i = 0; i < 12; i++) { nmeaAlt += 2.5; run(1000); } for (int i = 0; i < 14; i++) { nmeaAlt += 0.4; run(1000); }
     while (nvs["page"] != 1) { press(BTN_B, 200); }
-    static const char *pg[8] = {"airspeed","groundspeed","altitude","status","vario","summary","battery","horizon"};
-    for (int i = 0; i < 8; i++) { snprintf(fn,64,"%sgps_%s.ppm",tag,pg[i]); shot(fn); press(BTN_B, 200); nmeaAlt += 0.4; run(1000); }
+    static const char *pg[10] = {"airspeed","groundspeed","altitude","status","vario","summary","battery","find","map","horizon"};
+    for (int i = 0; i < 10; i++) { snprintf(fn,64,"%sgps_%s.ppm",tag,pg[i]); shot(fn); press(BTN_B, 200); nmeaAlt += 0.4; run(1000); }
 #ifdef RELAY_WIFI
     req = Req(); routes["GET /api/state"](); { FILE*f=fopen("state_gps.json","w"); fwrite(req.out.data(),1,req.out.size(),f); fclose(f); }
 #endif

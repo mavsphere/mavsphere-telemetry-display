@@ -30,7 +30,8 @@ def sheet(files, out, cols, gap=16, bg=(24, 26, 30, 255)):
 
 rmap = {"horizon": "horizon", "airspeed": "asp_mph", "altitude": "alt_m", "overspeed-alert": "asp_over", "status": "status",
         "settings": "cfg_over", "vario": "vario", "summary": "summary", "battery": "battery", "auto-range": "asp_auto",
-        "min-height-alert": "min_height", "gps-groundspeed": "gps_groundspeed", "gps-status": "gps_status", "gps-horizon": "gps_horizon"}
+        "min-height-alert": "min_height", "find-home": "find_home", "find-lost": "find_lost", "map-lost": "map_lost",
+        "gps-groundspeed": "gps_groundspeed", "gps-status": "gps_status", "gps-horizon": "gps_horizon"}
 for k, v in rmap.items(): round_png(R + v + ".ppm", f"{OUT}/round-{k}.png")
 tmap = dict(rmap); tmap["wifi-info"] = "cfg_info0"
 for k, v in tmap.items(): load(T + v + ".ppm").save(f"{OUT}/tdisplay-{k}.png")
@@ -40,6 +41,8 @@ sheet([f"{OUT}/tdisplay-{k}.png" for k in ("horizon", "airspeed", "altitude", "s
 sheet([f"{OUT}/tdisplay-{k}.png" for k in ("gps-groundspeed", "gps-status", "gps-horizon")], f"{OUT}/tdisplay-gps-only.png", 3)
 for d, cols in (("round", 3), ("tdisplay", 3)):
     sheet([f"{OUT}/{d}-{k}.png" for k in ("vario", "summary", "battery")], f"{OUT}/{d}-extra-pages.png", cols)
+for d, cols in (("round", 3), ("tdisplay", 3)):
+    sheet([f"{OUT}/{d}-{k}.png" for k in ("find-home", "find-lost", "map-lost")], f"{OUT}/{d}-find.png", cols)
 print("display images done")
 
 # ---- phone web page: the real page, with the real device JSON, in headless Chrome ----
@@ -50,7 +53,7 @@ page = re.search(r'R"rawliteral\((.*)\)rawliteral"', open(f"{ROOT}/src/web_page.
 def state(name, **kw):
     d = json.load(open(f"{HERE}/build/tdisplay_relay/{name}.json"))
     d.update(su=1, au=1, os=26.8, aa=300, ap="mavsphere-telemetry", bd=3, scr=3, led=3, ba=20, sr=0, ar=0, mn=0, bv=0, mh=0, pr=0,
-             lq=0, ga=0, bz=1, vb=0, xp=1, r0=[80, 2, 10], r1=[80, 2, 10], r2=[1000, 50, 4], alert="", aMin=0, aGps=0, aSig=0, aOver=0,
+             lq=0, ga=0, bz=1, vb=0, xp=1, af=1, r0=[80, 2, 10], r1=[80, 2, 10], r2=[1000, 50, 4], alert="", aMin=0, aGps=0, aSig=0, aOver=0,
              aAlt=0, aBatt=0); d.update(kw); return json.dumps(d)
 states = {"web-flight": state("state_dev", asp=21.5, gs=24.2, alt=118, climb=1.8, masp=27.4, mgs=30.1, malt=142, roll=-14, pitch=4,
                              flt=312, trip=4180, far=640, mup=6.2, mdn=4.1, mah=940, minV=11.1, home=212, hbrg=143),

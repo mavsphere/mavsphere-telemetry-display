@@ -24,6 +24,7 @@ static TelemetrySnapshot snap;
 static bool snapLink = false;
 static Settings snapSettings, pendingSettings;
 static AlertState snapAlerts;
+static LastSeen snapLast;
 static bool settingsPending = false, resetPending = false;
 
 static void handleRoot() {
@@ -31,9 +32,9 @@ static void handleRoot() {
 }
 
 static void handleState() {
-    static char json[1600];
+    static char json[2000];
     xSemaphoreTake(lock, portMAX_DELAY);
-    buildStateJson(json, sizeof(json), snap, snapLink, snapSettings, snapAlerts);
+    buildStateJson(json, sizeof(json), snap, snapLink, snapSettings, snapAlerts, snapLast);
     xSemaphoreGive(lock);
     server.sendHeader("Cache-Control", "no-store");
     server.send(200, "application/json", json);
@@ -43,7 +44,7 @@ static void handleSet() {
     xSemaphoreTake(lock, portMAX_DELAY);
     Settings s = settingsPending ? pendingSettings : snapSettings;
     static const char *keys[] = {"su", "au", "os", "aa", "ba", "led", "scr", "bd", "ap", "pr",
-                                 "sr", "ar", "mn", "bv", "mh", "lq", "ga", "bz", "vb", "xp"};
+                                 "sr", "ar", "mn", "bv", "mh", "lq", "ga", "bz", "vb", "xp", "af"};
     for (const char *k : keys) {
         if (server.hasArg(k)) settingsApply(s, k, server.arg(k).c_str());
     }
@@ -89,12 +90,13 @@ void webBegin() {
     xTaskCreatePinnedToCore(webTask, "web", 8192, nullptr, 1, nullptr, 0);
 }
 
-void webPublish(const TelemetrySnapshot &d, bool linkAlive, const Settings &s, const AlertState &a) {
+void webPublish(const TelemetrySnapshot &d, bool linkAlive, const Settings &s, const AlertState &a, const LastSeen &last) {
     if (xSemaphoreTake(lock, 0) != pdTRUE) return; // skip this update rather than wait
     snap = d;
     snapLink = linkAlive;
     snapSettings = s;
     snapAlerts = a;
+    snapLast = last;
     xSemaphoreGive(lock);
 }
 
@@ -121,7 +123,7 @@ bool webTakeResetMax() {
 
 #else
 void webBegin() {}
-void webPublish(const TelemetrySnapshot &, bool, const Settings &, const AlertState &) {}
+void webPublish(const TelemetrySnapshot &, bool, const Settings &, const AlertState &, const LastSeen &) {}
 bool webTakeSettings(Settings &) { return false; }
 bool webTakeResetMax() { return false; }
 #endif

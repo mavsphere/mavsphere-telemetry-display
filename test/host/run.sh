@@ -15,7 +15,7 @@ mkdir -p "$DEPS" "$BUILD"
 [ -d "$DEPS/mavlink" ] || git clone -q --depth 1 https://github.com/mavlink/c_library_v2.git "$DEPS/mavlink"
 
 CFLAGS_LV="-DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -I$HERE/stub -I$ROOT/include -I$DEPS/lvgl -w -O1"
-if [ ! -f "$BUILD/lvgl.done" ]; then
+if [ ! -f "$BUILD/lvgl.done" ] || [ "$ROOT/include/lv_conf.h" -nt "$BUILD/lvgl.done" ]; then
   echo "Compiling LVGL (once)..."
   mkdir -p "$BUILD/lvobj"
   cd "$DEPS/lvgl"

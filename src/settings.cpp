@@ -84,6 +84,7 @@ void settingsClamp(Settings &s) {
     if (s.buzzer > 1) s.buzzer = 1;
     if (s.varioBeep > 1) s.varioBeep = 0;
     if (s.extraPages > 1) s.extraPages = 1;
+    if (s.autoFind > 1) s.autoFind = 1;
 }
 
 void settingsLoad(Preferences &p, Settings &s) {
@@ -111,6 +112,7 @@ void settingsLoad(Preferences &p, Settings &s) {
     s.buzzer       = p.getUChar("bz", s.buzzer);
     s.varioBeep    = p.getUChar("vb", s.varioBeep);
     s.extraPages   = p.getUChar("xp", s.extraPages);
+    s.autoFind     = p.getUChar("af", s.autoFind);
     settingsClamp(s);
 }
 
@@ -135,6 +137,7 @@ void settingsSave(Preferences &p, const Settings &s) {
     p.putUChar("bz", s.buzzer);
     p.putUChar("vb", s.varioBeep);
     p.putUChar("xp", s.extraPages);
+    p.putUChar("af", s.autoFind);
 }
 
 bool settingsApply(Settings &s, const char *key, const char *value) {
@@ -161,6 +164,7 @@ bool settingsApply(Settings &s, const char *key, const char *value) {
     else if (!strcmp(key, "bz"))  s.buzzer = (uint8_t)(i < 0 || i > 255 ? 255 : i);
     else if (!strcmp(key, "vb"))  s.varioBeep = (uint8_t)(i < 0 || i > 255 ? 255 : i);
     else if (!strcmp(key, "xp"))  s.extraPages = (uint8_t)(i < 0 || i > 255 ? 255 : i);
+    else if (!strcmp(key, "af"))  s.autoFind = (uint8_t)(i < 0 || i > 255 ? 255 : i);
     else return false;
     settingsClamp(s);
     return true;

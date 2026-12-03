@@ -7,7 +7,7 @@
 enum ConfigItem : uint8_t {
     CI_SPEED, CI_ALT, CI_SPEEDRANGE, CI_ALTRANGE,
     CI_OVERSPEED, CI_ALTALERT, CI_MINHEIGHT, CI_BATT, CI_BATTV, CI_MAH, CI_SIGNAL, CI_GPSLOST,
-    CI_LED, CI_BUZZER, CI_VARIOBEEP, CI_SCREEN, CI_PAGES, CI_PROTOCOL, CI_BAUD,
+    CI_LED, CI_BUZZER, CI_VARIOBEEP, CI_SCREEN, CI_PAGES, CI_AUTOFIND, CI_PROTOCOL, CI_BAUD,
     CI_RESETMAX, CI_INFO, CI_EXIT, CI_COUNT
 };
 
@@ -15,7 +15,7 @@ static const char *ITEM_NAMES[CI_COUNT] = {
     "Speed units", "Altitude units", "Speed dial max", "Altitude dial max",
     "Overspeed alert", "Altitude alert", "Min height alert", "Low battery alert", "Low voltage alert",
     "Used mAh alert", "Weak signal alert", "GPS lost alert",
-    "LED strip", "Buzzer / vibration", "Vario tones", "Screen brightness", "Extra pages", "Protocol", "Radio baud rate",
+    "LED strip", "Buzzer / vibration", "Vario tones", "Screen brightness", "Extra pages", "Auto find page", "Protocol", "Radio baud rate",
     "Reset max values", "Wi-Fi & system info", "Save & exit",
 };
 
@@ -149,6 +149,7 @@ void ConfigUI::render(const Settings &s) {
         case CI_BUZZER:    snprintf(buf, sizeof(buf), s.buzzer ? "On" : "Off"); break;
         case CI_VARIOBEEP: snprintf(buf, sizeof(buf), s.varioBeep ? "On" : "Off"); break;
         case CI_PAGES:     snprintf(buf, sizeof(buf), s.extraPages ? "On" : "Off"); break;
+        case CI_AUTOFIND:  snprintf(buf, sizeof(buf), s.autoFind ? "On" : "Off"); break;
         case CI_PROTOCOL:  snprintf(buf, sizeof(buf), "%s", sourceName(s.protocol)); break;
         case CI_BAUD:      snprintf(buf, sizeof(buf), "%lu", (unsigned long)BAUD_RATES[s.baudIdx]); break;
         case CI_RESETMAX:
@@ -238,6 +239,7 @@ ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
             case CI_BUZZER:    s.buzzer = !s.buzzer; out.changed = true; break;
             case CI_VARIOBEEP: s.varioBeep = !s.varioBeep; out.changed = true; break;
             case CI_PAGES:     s.extraPages = !s.extraPages; out.changed = true; break;
+            case CI_AUTOFIND:  s.autoFind = !s.autoFind; out.changed = true; break;
             case CI_PROTOCOL:
                 s.protocol = (uint8_t)((s.protocol + SRC_COUNT + dir) % SRC_COUNT);
                 out.changed = true; break;

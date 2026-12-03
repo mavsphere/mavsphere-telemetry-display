@@ -36,6 +36,7 @@ button.sec{background:#33404f}
 <div class="card"><h2>GROUND SPEED</h2><canvas id="d1" width="240" height="240"></canvas><div id="m1" class="max"></div></div>
 <div class="card"><h2>ALTITUDE</h2><canvas id="d2" width="240" height="240"></canvas><div id="m2" class="max"></div></div>
 <div class="card"><h2>VARIO</h2><canvas id="va" width="240" height="240"></canvas></div>
+<div class="card"><h2>FIND AIRCRAFT</h2><table id="fd"></table></div>
 <div class="card"><h2>STATUS</h2><table id="st"></table></div>
 <div class="card"><h2>BATTERY</h2><table id="bt"></table></div>
 <div class="card"><h2>FLIGHT SUMMARY</h2><table id="fs"></table></div>
@@ -57,6 +58,7 @@ button.sec{background:#33404f}
 <label>Buzzer / vibration<select id="bz"><option value="0">Off</option><option value="1">On</option></select></label>
 <label>Vario tones<select id="vb"><option value="0">Off</option><option value="1">On</option></select></label>
 <label>Extra pages<select id="xp"><option value="0">Off</option><option value="1">On</option></select></label>
+<label>Auto find page<select id="af"><option value="0">Off</option><option value="1">On</option></select></label>
 <label>Protocol<select id="pr"><option value="0">Auto</option><option value="1">MAVLink</option><option value="2">NMEA GPS</option><option value="3">CRSF/ELRS</option><option value="4">LTM</option><option value="5">FrSky S.Port</option></select></label>
 <label>Radio baud rate<select id="bd"><option value="5">2400</option><option value="0">9600</option><option value="1">19200</option><option value="2">38400</option><option value="3">57600</option><option value="4">115200</option><option value="6">420000</option></select></label>
 <label>Wi-Fi name<input id="ap" maxlength="32"></label>
@@ -154,21 +156,32 @@ function render(){
  $('fs').innerHTML=row(s.armk?'Flight time':'Moving time',hms(s.flt))+row('Max airspeed',sp(s.masp))+row('Max ground speed',sp(s.mgs))+
   row('Max altitude',s.malt==null?'--':Math.round(s.malt*as)+' '+an)+row('Distance travelled',dist(s.trip,s.au))+row('Farthest from home',dist(s.far,s.au))+
   row('Best climb',s.mup==null?'--':(s.mup*cl[0]).toFixed(cl[2])+' '+cl[1])+row('Fastest sink',s.mdn==null?'--':(s.mdn*cl[0]).toFixed(cl[2])+' '+cl[1]);
+ find();
  if(!formInit){formInit=true;fill();}
 }
+// Where the aircraft is, or was last seen. Redrawn only when it changes, so the link stays tappable.
+let findHtml='';
+function find(){const s=S,live=s.lat!=null,la=live?s.lat:s.llat,lo=live?s.lon:s.llon;let h;
+ if(la==null)h=row('Position','none yet');
+ else{const at=la.toFixed(5)+', '+lo.toFixed(5),brg=v=>' @ '+String(Math.round(v)).padStart(3,'0')+'°';
+  h=row('Showing',live?'position now':s.lost?'<span class="red">LAST SEEN</span>':s.lsav?'saved earlier':'last flight')+row('Position',at);
+  if(live)h+=row('To home',s.home==null?'--':dist(s.home,s.au)+brg(s.hbrg));
+  else h+=row('From home',s.ldist==null?'--':dist(s.ldist,s.au)+brg(s.lbrg))+row('Height',Math.round(s.lalt*(AS[s.au]||1))+' '+(AN[s.au]||'m'))+(s.lage>=0?row('Seen',hms(s.lage)+' ago'):'');
+  h+=row('Map','<a style="color:#6cf" target="_blank" rel="noopener" href="https://maps.google.com/?q='+la.toFixed(6)+','+lo.toFixed(6)+'">open</a>');}
+ if(h!==findHtml){findHtml=h;$('fd').innerHTML=h;}}
 // Settings held in SI units on the unit, shown in the chosen units.
 function shown(v,k){return v>0?Math.round(v*k):v<0?-1:0}
 function fillUnits(){const s=S,su=+$('su').value,au=+$('au').value;
  $('os').value=shown(s.os,SS[su]);$('aa').value=shown(s.aa,AS[au]);$('mn').value=shown(s.mn,AS[au]);
  $('sr').value=shown(s.sr,SS[su]);$('ar').value=shown(s.ar,AS[au]);}
 function fill(){const s=S;
- for(const k of ['su','au','ba','led','scr','bd','ap','pr','lq','ga','bz','vb','xp','mh'])$(k).value=s[k];
+ for(const k of ['su','au','ba','led','scr','bd','ap','pr','lq','ga','bz','vb','xp','af','mh'])$(k).value=s[k];
  $('bv').value=s.bv>0?s.bv.toFixed(1):0;fillUnits();}
 async function post(url,body){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});return r.ok}
 $('apply').onclick=async()=>{
  const su=+$('su').value,au=+$('au').value,si=(id,k)=>{const v=+$(id).value;return v>0?(v/k).toFixed(3):v<0?-1:0};
  const p={su,au,os:si('os',SS[su]),aa:si('aa',AS[au]),mn:si('mn',AS[au]),sr:si('sr',SS[su]),ar:si('ar',AS[au])};
- for(const k of ['ba','led','scr','bd','ap','pr','lq','ga','bz','vb','xp','bv','mh'])p[k]=$(k).value;
+ for(const k of ['ba','led','scr','bd','ap','pr','lq','ga','bz','vb','xp','af','bv','mh'])p[k]=$(k).value;
  $('msg').textContent=(await post('/api/set',new URLSearchParams(p).toString()))?'Saved':'Failed';setTimeout(()=>$('msg').textContent='',2000);};
 $('rst').onclick=async()=>{await post('/api/resetmax','');};
 $('su').onchange=$('au').onchange=fillUnits; // keep the numbers meaning the same speed or height

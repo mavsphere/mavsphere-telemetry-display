@@ -9,6 +9,8 @@
 #include "status_ui.h"
 #include "config_ui.h"
 #include "pages_ui.h"
+#include "find_ui.h"
+#include "lost.h"
 #include "buzzer.h"
 #include "instrument_configs.h"
 #include "input.h"
@@ -20,7 +22,7 @@
 #include "webui.h"
 
 #ifndef FW_VERSION
-#define FW_VERSION "1.2"
+#define FW_VERSION "1.3"
 #endif
 
 // ---- Telemetry source, chosen per build (see platformio.ini) ------------
@@ -58,10 +60,11 @@ static constexpr int LORA_TX_PIN = 21; // P1 header: ESP32 TX -> radio RX
 #endif
 
 // ---- Instruments, in the order a tap steps through them ----------------
-// The last three are the extra pages, which the settings menu can hide. Saved
-// by number, so new pages go on the end.
+// Vario, summary and battery are the extra pages, which the settings menu can
+// hide. Saved by number, so new pages go on the end.
 enum Instrument : uint8_t {
-    HORIZON, AIRSPEED, GROUNDSPEED, ALTITUDE, STATUS_PAGE, VARIO_PAGE, SUMMARY_PAGE, BATTERY_PAGE, INSTRUMENT_COUNT
+    HORIZON, AIRSPEED, GROUNDSPEED, ALTITUDE, STATUS_PAGE, VARIO_PAGE, SUMMARY_PAGE, BATTERY_PAGE, FIND_PAGE, MAP_PAGE,
+    INSTRUMENT_COUNT
 };
 static constexpr uint8_t BASIC_PAGES = VARIO_PAGE;
 
@@ -71,6 +74,11 @@ static StatusUI status;
 static VarioUI vario;
 static SummaryUI summary;
 static BatteryUI battery;
+static FindUI finder;
+static MapUI mapCode;
+static LostTracker lostTracker;
+static bool autoShown = false;     // the find page came up by itself
+static uint8_t returnPage = HORIZON; // and where to go back to
 static lv_obj_t *banner; // alert name, over whichever page is showing
 static ConfigUI config;
 static lv_obj_t *screens[INSTRUMENT_COUNT];
@@ -142,6 +150,8 @@ static void updateCurrent(const TelemetrySnapshot &d, bool link) {
         case VARIO_PAGE:   vario.update(d, link, settings);                      break;
         case SUMMARY_PAGE: summary.update(d, link, settings);                    break;
         case BATTERY_PAGE: battery.update(d, link, settings, alerts);            break;
+        case FIND_PAGE:    finder.update(d, link, lostTracker.last(), settings); break;
+        case MAP_PAGE:     mapCode.update(d, link, lostTracker.last());          break;
     }
 }
 
@@ -152,7 +162,14 @@ static void showInstrument(uint8_t index) {
     lv_scr_load(screens[current]);
 }
 
-static uint8_t pageCount() { return settings.extraPages ? (uint8_t)INSTRUMENT_COUNT : BASIC_PAGES; }
+static bool pageShown(uint8_t p) {
+    return p < INSTRUMENT_COUNT && (settings.extraPages || p < BASIC_PAGES || p >= FIND_PAGE);
+}
+
+static uint8_t nextPage(uint8_t p) {
+    do { p = (p + 1) % INSTRUMENT_COUNT; } while (!pageShown(p));
+    return p;
+}
 
 // Text for the "Wi-Fi & system info" pages of the settings menu.
 static void infoText(uint8_t page, char *buf, size_t n) {
@@ -211,7 +228,7 @@ static void openConfig() {
 static void closeConfig() {
     inConfig = false;
     saveSettings();
-    showInstrument(current < pageCount() ? current : (uint8_t)HORIZON);
+    showInstrument(pageShown(current) ? current : (uint8_t)HORIZON);
 }
 
 void setup() {
@@ -248,6 +265,9 @@ void setup() {
     vario.begin(screens[VARIO_PAGE]);
     summary.begin(screens[SUMMARY_PAGE]);
     battery.begin(screens[BATTERY_PAGE]);
+    finder.begin(screens[FIND_PAGE]);
+    mapCode.begin(screens[MAP_PAGE]);
+    lostTracker.load(prefs);
     banner = lv_label_create(lv_layer_top());
     lv_obj_set_style_text_font(banner, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(banner, lv_color_white(), 0);
@@ -276,7 +296,7 @@ void setup() {
 #endif
 
     uint8_t saved = prefs.getUChar("page", HORIZON);
-    showInstrument(saved < pageCount() ? saved : (uint8_t)HORIZON);
+    showInstrument(pageShown(saved) ? saved : (uint8_t)HORIZON);
 
     Serial.println("Instrument booted.");
 }
@@ -295,6 +315,7 @@ void loop() {
 
     InputEvent ev = inputPoll();
     if (ev.type != PressType::NONE) {
+        autoShown = false; // the user has taken over
         if (inConfig) {
             uint8_t prevLed = settings.ledLevel;
             ConfigOutcome out = config.handle(ev, settings);
@@ -305,7 +326,7 @@ void loop() {
             if (out.resetMax) telemetry.resetMax();
             if (out.exit) closeConfig();
         } else if (ev.type == PressType::SHORT) {
-            showInstrument((current + 1) % pageCount());
+            showInstrument(nextPage(current));
             prefs.putUChar("page", current);
         } else if (ev.type == PressType::LONG) {
             telemetry.resetMax();
@@ -321,7 +342,7 @@ void loop() {
         settings = fromWeb;
         applyLive();
         saveSettings();
-        if (!inConfig && current >= pageCount()) showInstrument(HORIZON);
+        if (!inConfig && !pageShown(current)) showInstrument(HORIZON);
     }
     if (webTakeResetMax()) telemetry.resetMax();
 
@@ -332,10 +353,19 @@ void loop() {
         const TelemetrySnapshot &d = telemetry.data();
         bool link = telemetry.isLinkAlive();
         alertsUpdate(alerts, d, link, settings);
+        lostTracker.update(d, link, now, prefs);
+        if (!inConfig && settings.autoFind && lostTracker.autoShowDue(now) && current != FIND_PAGE && current != MAP_PAGE) {
+            returnPage = current;
+            autoShown = true;
+            showInstrument(FIND_PAGE); // not saved as the chosen page
+        } else if (autoShown && link && !inConfig) {
+            autoShown = false;
+            showInstrument(returnPage);
+        }
         if (inConfig) config.tick(settings);
         else          updateCurrent(d, link);
         updateBanner();
-        webPublish(d, link, settings, alerts);
+        webPublish(d, link, settings, alerts, lostTracker.last());
     }
 
     ledsUpdate(alerts);

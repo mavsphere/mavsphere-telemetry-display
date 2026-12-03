@@ -74,6 +74,7 @@ struct TelemetrySnapshot {
     int32_t latE7 = 0, lonE7 = 0;
     float hdgDeg = NAN;
     bool havePos = false;
+    bool posOk = false;         // position arriving
     bool homeSet = false;       // home = where it armed (or the first 3D fix before that)
     int32_t homeLatE7 = 0, homeLonE7 = 0;
     float homeDistM = NAN;      // aircraft to home

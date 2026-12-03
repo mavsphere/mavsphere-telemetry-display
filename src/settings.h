@@ -43,6 +43,7 @@ struct Settings {
     uint8_t buzzer = 1;        // buzzer / vibration output, on builds that have the pin
     uint8_t varioBeep = 0;     // 1 = climb and sink tones on the buzzer
     uint8_t extraPages = 1;    // vario, flight summary and battery pages
+    uint8_t autoFind = 1;      // bring up the find page when the link is lost in flight
 };
 
 constexpr float RANGE_AUTO = -1.0f;
