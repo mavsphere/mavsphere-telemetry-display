@@ -55,6 +55,16 @@ static std::vector<uint8_t> frame(const Tele &t, int heartbeatComp = 1) {
     return v;
 }
 static void feed(TelemetryLink &l, const Tele &t) { for (uint8_t b : frame(t)) l.feedByte(b); }
+// The commands in what the display transmitted, decoded by the MAVLink library.
+static std::vector<mavlink_command_long_t> commands(const std::string &tx, int *others = nullptr) {
+    std::vector<mavlink_command_long_t> out; mavlink_message_t m; mavlink_status_t st;
+    for (char c : tx) if (mavlink_parse_char(MAVLINK_COMM_2, (uint8_t)c, &m, &st)) {
+        if (m.msgid == MAVLINK_MSG_ID_COMMAND_LONG && m.sysid == 253 && m.compid == 191) {
+            mavlink_command_long_t l; mavlink_msg_command_long_decode(&m, &l); out.push_back(l);
+        } else if (others) (*others)++;
+    }
+    return out;
+}
 
 // ---------- UI scenario helpers (use the real setup()/loop()) ----------
 static Tele tele; static bool feedOn = true; static bool nmeaOn = false; static double nmeaAlt = 250;
@@ -108,6 +118,24 @@ static void shot(const char *name) {
     }
     fclose(f);
 }
+#if defined(TELEMETRY_VIA_WIFI) || defined(TELEMETRY_VIA_ESPNOW)
+static const int RADIO_ITEMS = 3; // protocol, baud, back
+#else
+static const int RADIO_ITEMS = 4; // protocol, baud, ask for streams, back
+#endif
+#ifdef DISPLAY_TDISPLAY
+static void next(int n) { for (int i = 0; i < n; i++) press(BTN_B, 200); }
+static void change() { press(BTN_A, 200); }
+static void leave() { press(BTN_B, 1700); }
+#else
+static void next(int n) { for (int i = 0; i < n; i++) press(BTN_B, 1700); }
+static void change() { press(BTN_B, 200); }
+static void leave() { fake_pin[BTN_B] = 0; run(3300); fake_pin[BTN_B] = 1; run(300); }
+#endif
+static void openMenu() { fake_pin[BTN_B] = 0; run(3300); fake_pin[BTN_B] = 1; run(300); }
+// From the top level: open group g (0 Display .. 4 System) and move to item i.
+static void openAt(int g, int i) { openMenu(); next(g); change(); next(i); }
+
 static bool redFrame() { for (auto &fr : led_frames) if (!fr.empty() && fr[0] == 0xFF0000) return true; return false; }
 
 
@@ -299,31 +327,63 @@ static void updateModeTests(const char *tag) {
     nvs["upd"] = 1; setup(); restarts = 0; fake_ms += 9 * 60 * 1000; run(100); CHECK(restarts == 0); fake_ms += 2 * 60 * 1000; run(100); CHECK(restarts > 0);
 }
 
+// Asking the flight controller for missing messages, through TelemetryLink.
+static void streamTests() {
+    static HardwareSerial port; TelemetryLink l; fake_ms = 1000000;
+    l.begin(port, 57600, 1, 2);
+    auto push = [&](const std::vector<uint8_t> &v) { for (uint8_t b : v) port.q.push_back(b); };
+    Tele t; auto all = frame(t);
+    std::vector<uint8_t> beat; sendMsg([&](mavlink_message_t *m) { mavlink_heartbeat_t h = {}; h.type = 1; h.autopilot = 3; mavlink_msg_heartbeat_encode(7, 1, m, &h); }, 7, 1, &beat);
+    // heartbeat once a second for `s` seconds, with `extra` alongside
+    auto fly = [&](int s, const std::vector<uint8_t> &extra) { for (int i = 0; i < s * 100; i++) { if (i % 100 == 0) { push(beat); push(extra); } l.poll(); fake_ms += 10; } };
+    fly(30, {}); CHECK(port.tx.empty());                                      // off: not a byte
+    l.setAskStreams(true); port.tx.clear(); fake_ms += 10000;
+    fly(4, {}); CHECK(port.tx.empty());                                       // a new link gets 5 s to start streaming
+    int others = 0; fly(4, {}); auto c = commands(port.tx, &others);
+    CHECK(c.size() == 6); CHECK(others == 0);                                 // everything, once each, and never a heartbeat
+    const int ids[] = {30, 74, 33, 24, 1, 147}, us[] = {250000, 500000, 500000, 1000000, 1000000, 2000000};
+    for (size_t i = 0; i < c.size() && i < 6; i++) { CHECK((int)c[i].param1 == ids[i]); CHECK((int)c[i].param2 == us[i]); CHECK(c[i].command == MAV_CMD_SET_MESSAGE_INTERVAL); CHECK(c[i].target_system == 7 && c[i].target_component == 1); }
+    // retries: three quick ones in all, then once a minute
+    port.tx.clear(); fly(25, {}); CHECK(commands(port.tx).size() == 12);
+    port.tx.clear(); fly(45, {}); CHECK(commands(port.tx).size() == 0);
+    port.tx.clear(); fly(20, {}); CHECK(commands(port.tx).size() == 6);
+    // what arrives is not asked for
+    fake_ms += 10000; port.tx.clear(); fly(30, all); CHECK(commands(port.tx).size() == 3); for (auto &x : commands(port.tx)) CHECK((int)x.param1 == 147);
+    // a stream that stops (a rebooted flight controller) is asked for again
+    port.tx.clear(); fly(8, {}); { auto r = commands(port.tx); CHECK(r.size() >= 5); }
+    // silence: nothing is sent
+    port.tx.clear(); for (int i = 0; i < 6000; i++) { l.poll(); fake_ms += 10; } CHECK(port.tx.size() <= 0 || commands(port.tx).size() <= 6);
+    port.tx.clear(); for (int i = 0; i < 6000; i++) { l.poll(); fake_ms += 10; } CHECK(port.tx.empty());
+    // another protocol chosen: nothing is sent
+    l.setProtocol(SRC_NMEA); port.tx.clear(); fly(20, {}); CHECK(port.tx.empty());
+    l.setProtocol(SRC_NONE);
+    // accepted replies addressed to us are counted
+    const uint32_t before = l.requestsAccepted(); std::vector<uint8_t> acks;
+    for (int target : {253, 255}) sendMsg([&](mavlink_message_t *m) { mavlink_command_ack_t a = {}; a.command = MAV_CMD_SET_MESSAGE_INTERVAL; a.result = MAV_RESULT_ACCEPTED; a.target_system = target; mavlink_msg_command_ack_encode(7, 1, m, &a); }, 7, 1, &acks);
+    push(acks); l.poll(); CHECK(l.requestsAccepted() == before + 1); CHECK(l.requestsSent() > 20);
+    // never without a heartbeat from an autopilot: a bare radio or GPS stays unaddressed
+    static HardwareSerial quiet; TelemetryLink q; q.begin(quiet, 57600, 1, 2); q.setAskStreams(true);
+    for (int i = 0; i < 3000; i++) { if (i % 100 == 0) for (uint8_t b : frame(t, 191)) quiet.q.push_back(b); q.poll(); fake_ms += 10; }
+    CHECK(quiet.tx.empty() || !commands(quiet.tx).size());
+    Settings s; CHECK(!s.askStreams); settingsApply(s, "rq", "7"); CHECK(!s.askStreams); settingsApply(s, "rq", "1"); CHECK(s.askStreams);
+}
+
 // Password, web lock and starting an update, from the menu on the unit.
 static void menuTests(const char *tag) {
     char fn[64];
-#ifdef DISPLAY_TDISPLAY
-    auto next = [](int n) { for (int i = 0; i < n; i++) press(BTN_B, 200); };
-    auto change = [] { press(BTN_A, 200); };
-    auto leave = [] { press(BTN_B, 1700); };
-#else
-    auto next = [](int n) { for (int i = 0; i < n; i++) press(BTN_B, 1700); };
-    auto change = [] { press(BTN_B, 200); };
-    auto leave = [] { fake_pin[BTN_B] = 0; run(3300); fake_pin[BTN_B] = 1; run(300); };
-#endif
-    auto open = [] { fake_pin[BTN_B] = 0; run(3300); fake_pin[BTN_B] = 1; run(300); };
     nmeaOn = false; feedOn = true; tele.armed = true; run(1000);
     restarts = 0; nvs["upd"] = 0;
-    open();
 #ifdef RELAY_WIFI
     CHECK(ap_pass.empty());                                                 // open unless asked for
-    next(22); change(); run(100);
+    openAt(4, 1); change(); run(100);                                       // System: password
     CHECK(ap_pass == "12345678");                                           // 4012345678 mod 1e8
     snprintf(fn,64,"%scfg_password.ppm",tag); shot(fn);
     next(1); change(); snprintf(fn,64,"%scfg_lock.ppm",tag); shot(fn);
     next(1);
+    const int UPDATE_AT = 3, SYSTEM_SHOWN = 5;
 #else
-    next(22);                                                               // no network settings here
+    openAt(4, 1);                                                           // no network settings here
+    const int UPDATE_AT = 1, SYSTEM_SHOWN = 3;
 #endif
     change(); snprintf(fn,64,"%scfg_update.ppm",tag); shot(fn); CHECK(restarts == 0);   // asks again
     change(); CHECK(restarts == 0 && nvs["upd"] == 0);                      // armed: refused
@@ -335,11 +395,11 @@ static void menuTests(const char *tag) {
     req = Req(); routes["GET /api/state"](); CHECK(req.out.find("\"lk\":1") != std::string::npos && req.out.find("\"hp\":1") != std::string::npos);
     CHECK(req.out.find("12345678") == std::string::npos);
     const double units = nvs["su"];
-    req = Req(); req.args["su"] = "3"; req.args["pwoff"] = "1"; routes["POST /api/set"](); CHECK(req.code == 403);
+    req = Req(); req.args["su"] = "3"; req.args["pwoff"] = "1"; req.args["rq"] = "1"; routes["POST /api/set"](); CHECK(req.code == 403);
     req = Req(); routes["POST /api/resetmax"](); CHECK(req.code == 403);
-    run(300); CHECK(nvs["su"] == units && strs["pw"] == "12345678");
+    run(300); CHECK(nvs["su"] == units && strs["pw"] == "12345678" && nvs["rq"] == 0);
     // unlock on the unit, then set a password of our own from the page
-    open(); next(23); change(); leave(); CHECK(nvs["wl"] == 0);
+    openAt(4, 2); change(); leave(); CHECK(nvs["wl"] == 0);
     try { captured_task(nullptr); } catch (StopTask&) {}
     req = Req(); req.args["pw"] = "short"; routes["POST /api/set"](); CHECK(req.code == 400);
     req = Req(); req.args["pw"] = "field day 2026"; req.args["wl"] = "1"; routes["POST /api/set"](); CHECK(req.code == 200);
@@ -348,21 +408,31 @@ static void menuTests(const char *tag) {
 #endif
     // disarmed: two presses restart into update mode, with settings saved
     tele.armed = false; run(1000); restarts = 0;
-    open(); next(
-#ifdef RELAY_WIFI
-        24
-#else
-        22
-#endif
-    ); change(); CHECK(restarts == 0); next(1); next(
-#ifdef RELAY_WIFI
-        25
-#else
-        23
-#endif
-    ); change(); CHECK(restarts == 0);                                       // moving away forgets the first press
+    openAt(4, UPDATE_AT); change(); CHECK(restarts == 0);
+    next(1); next(SYSTEM_SHOWN - 1); change(); CHECK(restarts == 0);         // moving away forgets the first press
     change(); CHECK(restarts == 1); CHECK(nvs["upd"] == 1);
     leave(); nvs["upd"] = 0;
+    // the top level: Back returns to the group, and "Save & exit" leaves
+    openAt(3, RADIO_ITEMS - 1); change(); snprintf(fn,64,"%scfg_radio_group.ppm",tag); shot(fn);
+    next(3); change(); run(200);                                            // Radio -> System, Reset, Save & exit
+    const double page = nvs["page"]; press(BTN_B, 200); CHECK(nvs["page"] != page);   // out of the menu
+
+#if !defined(TELEMETRY_VIA_WIFI) && !defined(TELEMETRY_VIA_ESPNOW)
+    // asking for streams: off until switched on, then only for what is missing
+    Serial1.tx.clear(); run(15000); CHECK(Serial1.tx.empty()); CHECK(nvs["rq"] == 0);
+    openAt(3, 2); change(); snprintf(fn,64,"%scfg_streams.ppm",tag); shot(fn); leave(); CHECK(nvs["rq"] == 1);
+    run(9000);
+    {
+        std::vector<mavlink_command_long_t> asked = commands(Serial1.tx);
+        CHECK(asked.size() >= 1 && asked.size() <= 2);                      // only BATTERY_STATUS is missing from the feed
+        for (auto &c : asked) CHECK((int)c.param1 == 147 && c.target_system == 1 && c.target_component == 1);
+    }
+    openAt(4, 0); change(); snprintf(fn,64,"%scfg_info_streams.ppm",tag); shot(fn); leave();
+    feedOn = false; run(5000); Serial1.tx.clear(); run(30000); CHECK(Serial1.tx.empty());   // never talks to silence
+    feedOn = true;
+    openAt(3, 2); change(); leave(); CHECK(nvs["rq"] == 0);
+    Serial1.tx.clear(); run(30000); CHECK(Serial1.tx.empty());
+#endif
 }
 
 // A GPS module at 1, 5 and 10 Hz, climbing at 3 m/s with +/-0.3 m of noise.
@@ -438,7 +508,7 @@ static void espnowTests() {
 
 int main() {
     for (int i = 0; i < 40; i++) fake_pin[i] = 1;
-    protocolTests(); gpsRateTests(); rangeTests(); alertTests(); espnowTests(); lostTests(); otaTests();
+    protocolTests(); gpsRateTests(); rangeTests(); alertTests(); espnowTests(); lostTests(); otaTests(); streamTests();
     nvs.clear(); strs.clear();
 
     // ===== A: telemetry parsing =====
@@ -507,36 +577,37 @@ int main() {
 
     // ===== E: config menu =====
     fake_pin[BTN_B] = 0; run(3300); fake_pin[BTN_B] = 1; run(300);       // hold 3 s: open
-    snprintf(fn,64,"%scfg_speed.ppm",tag); shot(fn);
+    snprintf(fn,64,"%scfg_menu.ppm",tag); shot(fn);
     CHECK(nvs.count("su") == 0);                                           // nothing saved until exit
-    press(BTN_A, 200);                                                      // change: m/s -> mph
+    change();                                                               // open Display
+    snprintf(fn,64,"%scfg_speed.ppm",tag); shot(fn);
+    change();                                                               // change: m/s -> mph
     snprintf(fn,64,"%scfg_mph.ppm",tag); shot(fn);
-    // items: 0 speed, 1 alt units, 2 speed dial, 3 alt dial, 4 overspeed ... 12 LED ... 17 auto find, 18 protocol, 19 baud, 20 reset, 21 info, 22 Wi-Fi password, 23 web lock, 24 update, 25 exit
+    // Display: speed units, alt units, speed dial, alt dial, screen, pages, auto find, back
+    next(1); change();                                                      // alt unit -> ft
 #ifdef DISPLAY_TDISPLAY
-    auto next = [](int n) { for (int i = 0; i < n; i++) press(BTN_B, 200); };
-    next(1); press(BTN_A, 200);                                             // alt unit -> ft
-    next(1); press(BTN_A, 200); press(BTN_A, 200); snprintf(fn,64,"%scfg_range.ppm",tag); shot(fn);   // speed dial: auto, then 20 mph
+    next(1); change(); change(); snprintf(fn,64,"%scfg_range.ppm",tag); shot(fn);   // speed dial: auto, then 20 mph
     press(BTN_A, 1700); press(BTN_A, 1700);                                 // and back to standard
-    next(2);                                                                // overspeed
-    for (int i = 0; i < 5; i++) press(BTN_A, 1700);                         // A long x5: Off -> 80,75,70,65,60 mph (down)
-    snprintf(fn,64,"%scfg_over.ppm",tag); shot(fn);
-    next(8); press(BTN_A, 200); snprintf(fn,64,"%scfg_led.ppm",tag); shot(fn);       // LED
-    next(6); snprintf(fn,64,"%scfg_protocol.ppm",tag); shot(fn);
-    next(3); snprintf(fn,64,"%scfg_info0.ppm",tag); shot(fn);
-    press(BTN_A, 200); snprintf(fn,64,"%scfg_info1.ppm",tag); shot(fn);
-    press(BTN_B, 1700);                                                     // B long: save and exit
 #else
-    auto next = [](int n) { for (int i = 0; i < n; i++) press(BTN_B, 1700); };
-    next(1); press(BTN_B, 200);                                             // hold: next (alt units); tap: ft
-    next(1); press(BTN_B, 200); press(BTN_B, 200); snprintf(fn,64,"%scfg_range.ppm",tag); shot(fn);
-    for (size_t n = 0, c; speedRanges(SPD_MPH, c), n < c; n++) press(BTN_B, 200);     // round to standard again
-    next(2);
-    for (int i = 0; i < 12; i++) press(BTN_B, 200);                         // up: 5,10,...,60 mph
-    snprintf(fn,64,"%scfg_over.ppm",tag); shot(fn);
-    next(17); snprintf(fn,64,"%scfg_info0.ppm",tag); shot(fn);
-    press(BTN_B, 200); snprintf(fn,64,"%scfg_info1.ppm",tag); shot(fn);
-    fake_pin[BTN_B] = 0; run(3300); fake_pin[BTN_B] = 1; run(300);          // hold 3 s: save and exit
+    next(1); change(); change(); snprintf(fn,64,"%scfg_range.ppm",tag); shot(fn);
+    for (size_t n = 0, c; speedRanges(SPD_MPH, c), n < c; n++) change();    // round to standard again
 #endif
+    next(5); change();                                                      // Back: on Display at the top
+    next(1); change();                                                      // Alerts, at overspeed
+#ifdef DISPLAY_TDISPLAY
+    for (int i = 0; i < 5; i++) press(BTN_A, 1700);                         // A long x5: Off -> 80,75,70,65,60 mph (down)
+#else
+    for (int i = 0; i < 12; i++) change();                                  // up: 5,10,...,60 mph
+#endif
+    snprintf(fn,64,"%scfg_over.ppm",tag); shot(fn);
+    next(8); change();                                                      // Back
+    next(1); change(); change(); snprintf(fn,64,"%scfg_led.ppm",tag); shot(fn);   // Lights: LED strip
+    next(3); change();                                                      // Back
+    next(1); change(); snprintf(fn,64,"%scfg_protocol.ppm",tag); shot(fn);  // Radio: protocol
+    next(RADIO_ITEMS - 1); change();                                        // Back
+    next(1); change(); snprintf(fn,64,"%scfg_info0.ppm",tag); shot(fn);     // System: info
+    change(); snprintf(fn,64,"%scfg_info1.ppm",tag); shot(fn);
+    leave();                                                                // save and exit from inside a group
     CHECK(nvs["sr"] == 0);
     CHECK(nvs["su"] == 1); CHECK(nvs["au"] == 1);
     printf("saved: speedUnit=%g altUnit=%g overspeed=%.2f m/s led=%g\n", nvs["su"], nvs["au"], nvs["os"], nvs["led"]);

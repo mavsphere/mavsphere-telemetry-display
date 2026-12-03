@@ -94,6 +94,7 @@ void settingsClamp(Settings &s) {
     if (s.extraPages > 1) s.extraPages = 1;
     if (s.autoFind > 1) s.autoFind = 1;
     if (s.webLock > 1) s.webLock = 1;
+    if (s.askStreams > 1) s.askStreams = 0; // transmitting needs a clear yes
     s.apPass[AP_PASS_MAX] = 0;
     if (s.apPass[0] && !validApPass(s.apPass)) s.apPass[0] = 0;
 }
@@ -125,6 +126,7 @@ void settingsLoad(Preferences &p, Settings &s) {
     s.extraPages   = p.getUChar("xp", s.extraPages);
     s.autoFind     = p.getUChar("af", s.autoFind);
     s.webLock      = p.getUChar("wl", s.webLock);
+    s.askStreams   = p.getUChar("rq", s.askStreams);
     if (p.isKey("pw")) p.getString("pw", s.apPass, sizeof(s.apPass));
     settingsClamp(s);
 }
@@ -152,6 +154,7 @@ void settingsSave(Preferences &p, const Settings &s) {
     p.putUChar("xp", s.extraPages);
     p.putUChar("af", s.autoFind);
     p.putUChar("wl", s.webLock);
+    p.putUChar("rq", s.askStreams);
     p.putString("pw", s.apPass);
 }
 
@@ -185,6 +188,7 @@ bool settingsApply(Settings &s, const char *key, const char *value) {
     else if (!strcmp(key, "pwoff")) {
         if (i == 1) s.apPass[0] = 0;
     }
+    else if (!strcmp(key, "rq"))  s.askStreams = (uint8_t)(i < 0 || i > 255 ? 255 : i);
     else if (!strcmp(key, "af"))  s.autoFind = (uint8_t)(i < 0 || i > 255 ? 255 : i);
     else return false;
     settingsClamp(s);

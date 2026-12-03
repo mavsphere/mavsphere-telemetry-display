@@ -21,15 +21,27 @@ holding **B** for 3 seconds.
 
 ## Settings menu
 
-In order: speed units (m/s, mph, km/h, knots), altitude units (m, ft), speed dial
-max, altitude dial max, overspeed alert, altitude alert, min height alert, low
-battery alert, low voltage alert, used mAh alert, weak signal alert, GPS lost
-alert, LED strip, buzzer / vibration, vario tones, screen brightness, extra
-pages, auto find page, protocol ([protocols.md](protocols.md)), radio baud rate, reset max
-values, Wi-Fi and system info, Wi-Fi password (relay builds), web settings lock
-(relay builds), firmware update, save and exit. Settings are kept through power
-cycles. Relay builds can change most of the same settings from the web page.
+Settings are in groups. **Change** on a group opens it, **next** steps through
+it, and **change** on **Back** returns to the top. Save and exit (hold **B**, or
+hold 3 s on the round board) works from anywhere.
 
+| Group | Settings |
+|---|---|
+| **Display** | speed units (m/s, mph, km/h, knots), altitude units (m, ft), speed dial max, altitude dial max, screen brightness, extra pages, auto find page |
+| **Alerts** | overspeed, altitude, min height, low battery, low voltage, used mAh, weak signal, GPS lost |
+| **Lights & sound** | LED strip, buzzer / vibration, vario tones |
+| **Radio** | protocol ([protocols.md](protocols.md)), radio baud rate, ask for streams (units wired to the radio) |
+| **System** | Wi-Fi and system info, Wi-Fi password and web settings lock (relay builds), firmware update |
+
+**Reset max values** and **Save & exit** are at the top level. Settings are kept
+through power cycles. Relay builds can change most of the same settings from the
+web page.
+
+| Top level | In a group |
+|:--:|:--:|
+| ![](images/round-menu.png) | ![](images/round-ask-streams.png) |
+
+- **Ask for streams:** see [below](#letting-the-display-ask-for-its-data). Off by default.
 - **Wi-Fi password:** change it to switch between an open network and a random 8-digit password, shown there. See [wifi-relay.md](wifi-relay.md).
 - **Web settings lock:** the web page still shows everything but can't change settings or reset maximums. Only the unit itself can lock or unlock.
 - **Firmware update:** press twice to restart into update mode. See [updating.md](updating.md).
@@ -124,12 +136,43 @@ aircraft armed.
 
 ## What the flight controller must send
 
-The display only listens, it does not request anything. For ArduPilot set the
+By default the display only listens. For ArduPilot, either
+[let it ask](#letting-the-display-ask-for-its-data) or set the
 stream rates for the radio's serial port so that ATTITUDE (Extra1), VFR_HUD
 (Extra2) and GLOBAL_POSITION_INT (Position) are sent. The status page and
 battery alerts also need SYS_STATUS and GPS_RAW_INT, which is `SRx_EXT_STAT`,
 and BATTERY_STATUS (`SRx_EXTRA3`) for capacity used.
 Radio signal shows `--` if your radio doesn't send RADIO_STATUS.
+
+## Letting the display ask for its data
+
+With **Radio > Ask for streams** on, a unit wired to the radio asks an ArduPilot
+flight controller (4.0 or later) for any of these that isn't arriving, so you
+don't need to set the `SRx_` rates:
+
+| Message | Rate asked for |
+|---|---|
+| ATTITUDE | 4 Hz |
+| VFR_HUD | 2 Hz |
+| GLOBAL_POSITION_INT | 2 Hz |
+| GPS_RAW_INT | 1 Hz |
+| SYS_STATUS | 1 Hz |
+| BATTERY_STATUS | 0.5 Hz |
+
+**This makes the display transmit to the aircraft.** Know what it does before
+turning it on:
+
+- It needs the display's TX pin wired to the radio's RX ([hardware.md](hardware.md)).
+- It sends only MAVLink `SET_MESSAGE_INTERVAL` commands (as system 253, component 191), and only while it hears the flight controller's heartbeat.
+- It sends **no heartbeat** and doesn't use the ground station id 255, so it should not count as a ground station for ArduPilot's GCS failsafe. Confirm that on the bench with your own failsafe settings before flying.
+- A message that is already arriving is never asked for, so rates set by parameters or a ground station are left alone. One that stays missing for 5 s is asked for; after three tries, once a minute. A request lasts until the flight controller restarts.
+- If the flight controller is set to accept commands only from your ground station's system id, it will ignore these.
+- If you also use a ground station through the same radio pair, only one thing can drive the ground radio's serial input. Don't wire the display's TX in parallel with a laptop or a second display.
+
+To see whether it is working, open **System > Wi-Fi & system info** and tap
+through to the second page: **asked** counts requests sent and **ok** counts
+those the flight controller accepted. Asked rising with ok at 0 means the
+requests or the replies aren't getting through: check the TX wire first.
 
 ## Calibration notes
 

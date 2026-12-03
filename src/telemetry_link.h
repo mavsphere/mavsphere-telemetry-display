@@ -22,6 +22,12 @@ public:
     // Call every loop() iteration. Non-blocking.
     void poll();
 
+    // Opt-in: ask a MAVLink flight controller, over the UART's TX pin, for any
+    // message the display needs that is not arriving. Off, nothing is ever sent.
+    void setAskStreams(bool on) { askStreams_ = on; }
+    uint32_t requestsSent() const { return mavlink_.requestsSent(); }
+    uint32_t requestsAccepted() const { return mavlink_.requestsAccepted(); }
+
     // Called with each chunk of raw bytes from the UART, before parsing, so a
     // relay can forward them unchanged.
     using ByteTap = void (*)(const uint8_t *data, size_t len);
@@ -44,6 +50,7 @@ private:
     bool invert_ = false;
     ByteTap tap_ = nullptr;
     uint8_t protocol_ = SRC_NONE;
+    bool askStreams_ = false;
 
     TelemetryStore store_;
     MavlinkParser mavlink_;

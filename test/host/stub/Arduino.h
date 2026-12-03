@@ -43,6 +43,7 @@ struct EspClass{uint32_t getFreeHeap(){return 187000;} void restart(){restarts++
 struct HardwareSerial{std::deque<uint8_t> q;
  uint32_t baud=0; bool invert=false;
  void begin(uint32_t b,int=0,int=-1,int=-1,bool inv=false){baud=b;invert=inv;} void end(){} void setRxBufferSize(int){} void updateBaudRate(uint32_t b){baud=b;}
+ std::string tx; size_t write(const uint8_t*d,size_t n){tx.append((const char*)d,n);return n;}
  int available(){return q.size();} int read(){int c=q.front();q.pop_front();return c;}
  void println(const char*){} void printf(const char*f,...){}};
 extern HardwareSerial Serial, Serial1, Serial2;

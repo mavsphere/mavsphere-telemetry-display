@@ -4,12 +4,14 @@
 #include "settings.h"
 
 // On-device settings menu. Hold the primary button for 3 s to open it.
+// Settings are in groups: "change" on a group opens it, and each group ends in
+// "Back". Saving and leaving works from anywhere.
 //
 //   Two buttons (T-Display):  A short = change value, A long = change back,
 //                             B short = next item, B long = save and exit.
 //   One button (round board): tap = change value, hold = next item,
 //                             hold 3 s = save and exit.
-// The last item, "Save & exit", also exits when you "change" it.
+// The last top-level item, "Save & exit", also exits when you "change" it.
 
 constexpr uint8_t CONFIG_INFO_PAGES = 2;
 
@@ -26,7 +28,7 @@ struct ConfigOutcome {
 class ConfigUI {
 public:
     void begin(lv_obj_t *parent, InfoProvider info);
-    // Show the menu from the first item.
+    // Show the top level from its first item.
     void open(const Settings &s);
     ConfigOutcome handle(const InputEvent &ev, Settings &s);
     // Refresh live text (the info pages show changing values).
@@ -44,6 +46,7 @@ private:
     lv_obj_t *lblHint_ = nullptr;
     InfoProvider info_ = nullptr;
     uint8_t item_ = 0;
+    uint8_t menu_ = 0, pos_ = 0, topPos_ = 0; // which list, and where in it
     uint8_t infoPage_ = 0;
     uint32_t doneUntilMs_ = 0;
     bool confirmUpdate_ = false;

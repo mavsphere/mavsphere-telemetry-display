@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include "telemetry_store.h"
 #include "nmea.h"
+#include "stream_request.h"
 
 // One protocol decoder. feed() takes a byte and returns true when it completed
 // a checksum-valid frame; apply() then writes that frame into the store. The
@@ -22,10 +23,20 @@ public:
     // True if the frame just completed came from the autopilot (not a radio).
     bool fromAutopilot() const { return autopilot_; }
 
+    // A request for whatever is missing, as a frame to send to the flight
+    // controller. Returns its length, 0 if there is nothing to ask now.
+    static constexpr size_t REQUEST_MAX = 64;
+    size_t streamRequest(uint32_t nowMs, uint8_t *out);
+    uint32_t requestsSent() const { return sent_; }
+    uint32_t requestsAccepted() const { return accepted_; }
+
 private:
     // The decoded message, kept opaque so only the .cpp needs the MAVLink headers.
     uint8_t msgBuf_[300];
     bool autopilot_ = false;
+    StreamAsker asker_;
+    uint8_t vehicle_ = 0;      // the autopilot's system id, 0 until heard
+    uint32_t sent_ = 0, accepted_ = 0;
 };
 
 class NmeaSource : public TelemetryParser {

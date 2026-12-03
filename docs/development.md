@@ -13,6 +13,7 @@
 - `src/horizon_ui.*`, `src/gauge_ui.*`, `src/pages_ui.*` - drawing (LVGL)
 - `src/instrument_configs.h`, `src/ranges.*` - what each dial shows, and its ranges
 - `src/buzzer.*` - buzzer / vibration patterns
+- `src/stream_request.*` - when to ask the flight controller for a missing message (the frame is built in `parser_mavlink.cpp`)
 - `src/lost.*`, `src/find_ui.*` - last-seen position, find and map pages
 - `src/espnow_*` - ESP-NOW packet format and receiver
 - `src/display_config.h` - screen size per display

@@ -85,4 +85,9 @@ void TelemetryLink::poll() {
         if (tap_) tap_(chunk, n);
         for (size_t i = 0; i < n; i++) feedByte(chunk[i]);
     }
+    if (askStreams_ && (protocol_ == SRC_NONE || protocol_ == SRC_MAVLINK)) {
+        uint8_t frame[MavlinkParser::REQUEST_MAX];
+        size_t n = mavlink_.streamRequest(millis(), frame);
+        if (n) uart_->write(frame, n);
+    }
 }

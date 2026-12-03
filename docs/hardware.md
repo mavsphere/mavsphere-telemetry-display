@@ -11,6 +11,10 @@
 Pin numbers come from published pinouts. If something doesn't match your unit,
 change them at the top of `src/main.cpp` (or `src/gateway_main.cpp`).
 
+The TX wire to the radio is only used if you turn on **Ask for streams**
+([usage.md](usage.md#letting-the-display-ask-for-its-data)); everything else is
+listen only. The `gateway` build never transmits.
+
 ## Power
 
 One supply can power both the display board and the ground radio, as long as
@@ -38,7 +42,8 @@ CRC drops mismatched packets):
 ## Several displays from one radio
 
 One ground radio can feed several boards: wire its TX to all the boards' RX
-pins in parallel with a common ground. That is fine for short wires at these
+pins in parallel with a common ground (but connect at most one board's TX to the
+radio). That is fine for short wires at these
 speeds. If a longer run is garbled, add a buffer chip. Or use the Wi-Fi relay
 instead, see [wifi-relay.md](wifi-relay.md).
 

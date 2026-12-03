@@ -8,8 +8,9 @@
 enum ConfigItem : uint8_t {
     CI_SPEED, CI_ALT, CI_SPEEDRANGE, CI_ALTRANGE,
     CI_OVERSPEED, CI_ALTALERT, CI_MINHEIGHT, CI_BATT, CI_BATTV, CI_MAH, CI_SIGNAL, CI_GPSLOST,
-    CI_LED, CI_BUZZER, CI_VARIOBEEP, CI_SCREEN, CI_PAGES, CI_AUTOFIND, CI_PROTOCOL, CI_BAUD,
-    CI_RESETMAX, CI_INFO, CI_WIFIPASS, CI_WEBLOCK, CI_UPDATE, CI_EXIT, CI_COUNT
+    CI_LED, CI_BUZZER, CI_VARIOBEEP, CI_SCREEN, CI_PAGES, CI_AUTOFIND, CI_PROTOCOL, CI_BAUD, CI_STREAMS,
+    CI_RESETMAX, CI_INFO, CI_WIFIPASS, CI_WEBLOCK, CI_UPDATE, CI_BACK, CI_EXIT,
+    CI_G_DISPLAY, CI_G_ALERTS, CI_G_LIGHTS, CI_G_RADIO, CI_G_SYSTEM, CI_COUNT
 };
 
 static const char *ITEM_NAMES[CI_COUNT] = {
@@ -17,8 +18,35 @@ static const char *ITEM_NAMES[CI_COUNT] = {
     "Overspeed alert", "Altitude alert", "Min height alert", "Low battery alert", "Low voltage alert",
     "Used mAh alert", "Weak signal alert", "GPS lost alert",
     "LED strip", "Buzzer / vibration", "Vario tones", "Screen brightness", "Extra pages", "Auto find page", "Protocol", "Radio baud rate",
+    "Ask for streams",
     "Reset max values", "Wi-Fi & system info",
-    "Wi-Fi password", "Web settings lock", "Firmware update", "Save & exit",
+    "Wi-Fi password", "Web settings lock", "Firmware update", "Back", "Save & exit",
+    "Display", "Alerts", "Lights & sound", "Radio", "System",
+};
+
+// ---- The menu: a top level of groups, each ending in "Back" -----------------
+static const uint8_t TOP_ITEMS[] = {CI_G_DISPLAY, CI_G_ALERTS, CI_G_LIGHTS, CI_G_RADIO, CI_G_SYSTEM, CI_RESETMAX, CI_EXIT};
+static const uint8_t DISPLAY_ITEMS[] = {CI_SPEED, CI_ALT, CI_SPEEDRANGE, CI_ALTRANGE, CI_SCREEN, CI_PAGES, CI_AUTOFIND, CI_BACK};
+static const uint8_t ALERT_ITEMS[] = {CI_OVERSPEED, CI_ALTALERT, CI_MINHEIGHT, CI_BATT, CI_BATTV, CI_MAH, CI_SIGNAL, CI_GPSLOST, CI_BACK};
+static const uint8_t LIGHT_ITEMS[] = {CI_LED, CI_BUZZER, CI_VARIOBEEP, CI_BACK};
+static const uint8_t RADIO_ITEMS[] = {CI_PROTOCOL, CI_BAUD, CI_STREAMS, CI_BACK};
+static const uint8_t SYSTEM_ITEMS[] = {CI_INFO, CI_WIFIPASS, CI_WEBLOCK, CI_UPDATE, CI_BACK};
+
+#define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
+
+struct MenuList {
+    const char *title;
+    const uint8_t *items;
+    uint8_t count;
+};
+// 0 is the top level; the groups follow in CI_G_ order.
+static const MenuList MENUS[] = {
+    {"SETTINGS", TOP_ITEMS, ARRAY_LEN(TOP_ITEMS)},
+    {"DISPLAY", DISPLAY_ITEMS, ARRAY_LEN(DISPLAY_ITEMS)},
+    {"ALERTS", ALERT_ITEMS, ARRAY_LEN(ALERT_ITEMS)},
+    {"LIGHTS", LIGHT_ITEMS, ARRAY_LEN(LIGHT_ITEMS)},
+    {"RADIO", RADIO_ITEMS, ARRAY_LEN(RADIO_ITEMS)},
+    {"SYSTEM", SYSTEM_ITEMS, ARRAY_LEN(SYSTEM_ITEMS)},
 };
 
 // Pack voltages worth warning at, for 2S to 6S (3.3 to 3.7 V a cell).
@@ -27,16 +55,17 @@ static const float MAH_STEPS[] = {250, 500, 750, 1000, 1300, 1500, 1800, 2000, 2
 // Minimum height steps in the displayed unit.
 static constexpr float MIN_STEP_M = 5, MIN_MAX_M = 100, MIN_STEP_FT = 20, MIN_MAX_FT = 300;
 
-#define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
-
-// Only a relay has a network and a web page to protect.
+// Only a relay has a network and a web page to protect; only a unit wired to
+// the radio has anything to ask it with.
 static bool shown(uint8_t item) {
-#if defined(RELAY_WIFI)
+#if !defined(RELAY_WIFI)
+    if (item == CI_WIFIPASS || item == CI_WEBLOCK) return false;
+#endif
+#if defined(TELEMETRY_VIA_WIFI) || defined(TELEMETRY_VIA_ESPNOW)
+    if (item == CI_STREAMS) return false;
+#endif
     (void)item;
     return true;
-#else
-    return item != CI_WIFIPASS && item != CI_WEBLOCK;
-#endif
 }
 
 // The highest overspeed / ceiling threshold the menu offers: the standard dial,
@@ -94,7 +123,9 @@ void ConfigUI::begin(lv_obj_t *parent, InfoProvider info) {
 }
 
 void ConfigUI::open(const Settings &s) {
-    item_ = 0;
+    menu_ = 0;
+    pos_ = topPos_ = 0;
+    item_ = MENUS[0].items[0];
     infoPage_ = 0;
     doneUntilMs_ = 0;
     confirmUpdate_ = false;
@@ -115,13 +146,14 @@ static void rangeText(char *buf, size_t n, float setting, const DialRange &r, co
 
 void ConfigUI::render(const Settings &s) {
     char buf[200];
+    const MenuList &m = MENUS[menu_];
     int position = 0, count = 0;
-    for (uint8_t i = 0; i < CI_COUNT; i++) {
-        if (!shown(i)) continue;
+    for (uint8_t i = 0; i < m.count; i++) {
+        if (!shown(m.items[i])) continue;
         count++;
-        if (i <= item_) position++;
+        if (i <= pos_) position++;
     }
-    snprintf(buf, sizeof(buf), "SETTINGS  %d/%d", position, count);
+    snprintf(buf, sizeof(buf), "%s  %d/%d", m.title, position, count);
     lv_label_set_text(lblTitle_, buf);
     lv_label_set_text(lblName_, ITEM_NAMES[item_]);
 
@@ -176,6 +208,10 @@ void ConfigUI::render(const Settings &s) {
             snprintf(buf, sizeof(buf), "%s", !s.apPass[0] ? "Off" : strlen(s.apPass) <= 10 ? s.apPass : "On"); break;
         case CI_WEBLOCK:   snprintf(buf, sizeof(buf), s.webLock ? "Locked" : "Off"); break;
         case CI_UPDATE:    snprintf(buf, sizeof(buf), "%s", refusal_ ? refusal_ : confirmUpdate_ ? "Press again" : "Start"); break;
+        case CI_STREAMS:   snprintf(buf, sizeof(buf), s.askStreams ? "On" : "Off"); break;
+        case CI_G_DISPLAY: case CI_G_ALERTS: case CI_G_LIGHTS: case CI_G_RADIO: case CI_G_SYSTEM:
+                           snprintf(buf, sizeof(buf), "Open"); break;
+        case CI_BACK:      snprintf(buf, sizeof(buf), "Press"); break;
         case CI_RESETMAX:
             snprintf(buf, sizeof(buf), millis() < doneUntilMs_ ? "Done" : "Press to reset");
             break;
@@ -204,7 +240,9 @@ ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
     }
 
     if (next) {
-        do { item_ = (item_ + 1) % CI_COUNT; } while (!shown(item_));
+        const MenuList &m = MENUS[menu_];
+        do { pos_ = (pos_ + 1) % m.count; } while (!shown(m.items[pos_]));
+        item_ = m.items[pos_];
         confirmUpdate_ = false;
         refusal_ = nullptr;
         infoPage_ = 0;
@@ -288,6 +326,18 @@ ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
                 refusal_ = nullptr;
                 if (confirmUpdate_) out.startUpdate = true;
                 confirmUpdate_ = !confirmUpdate_;
+                break;
+            case CI_STREAMS:  s.askStreams = !s.askStreams; out.changed = true; break;
+            case CI_G_DISPLAY: case CI_G_ALERTS: case CI_G_LIGHTS: case CI_G_RADIO: case CI_G_SYSTEM:
+                topPos_ = pos_;
+                menu_ = (uint8_t)(item_ - CI_G_DISPLAY + 1);
+                pos_ = 0;
+                item_ = MENUS[menu_].items[0];
+                break;
+            case CI_BACK:
+                menu_ = 0;
+                pos_ = topPos_;
+                item_ = MENUS[0].items[pos_];
                 break;
             case CI_EXIT:
                 out.exit = true; break;

@@ -19,8 +19,8 @@ devices are connected.
 
 Both are off by default, set per relay, and independent of each other.
 
-- **Password:** menu > **Wi-Fi password** makes a random 8-digit one and shows it (change it again to go back to open). To choose your own, 8 to 63 characters, use **New Wi-Fi password** on the web page; the info page in the menu shows it if it is 16 characters or fewer. The page never sends the password back.
-- **Web settings lock:** menu > **Web settings lock**. The web page becomes view-only.
+- **Password:** menu > **System** > **Wi-Fi password** makes a random 8-digit one and shows it (change it again to go back to open). To choose your own, 8 to 63 characters, use **New Wi-Fi password** on the web page; the info page in the menu shows it if it is 16 characters or fewer. The page never sends the password back.
+- **Web settings lock:** menu > **System** > **Web settings lock**. The web page becomes view-only.
 
 ![Setting a password on the unit](images/tdisplay-wifi-password.png)
 

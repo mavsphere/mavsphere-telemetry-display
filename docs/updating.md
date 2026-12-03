@@ -12,7 +12,7 @@ updated by USB only.
 1. Get the update file for this unit's build:
    - your own build: `pio run -e tdisplay_relay`, then `.pio/build/tdisplay_relay/firmware.bin`;
    - or from a release: `mavsphere-<build>-<version>-update.bin` (not the file without `-update`).
-2. On the unit, disarmed: settings menu > **Firmware update**, and press again to confirm. It restarts into update mode.
+2. On the unit, disarmed: settings menu > **System** > **Firmware update**, and press again to confirm. It restarts into update mode.
 3. On a laptop or phone, join the Wi-Fi network `mavsphere-update` with the password on the unit's screen.
 4. Browse to `http://192.168.4.1/update` (or `http://mavsphere.local/update`). Many devices offer the page by themselves on joining.
 5. Choose the file and press **Upload and install**. The unit writes it, checks it and restarts.

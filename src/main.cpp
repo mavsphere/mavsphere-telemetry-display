@@ -24,7 +24,7 @@
 #include "fw_id.h"
 
 #ifndef FW_VERSION
-#define FW_VERSION "1.4"
+#define FW_VERSION "1.5"
 #endif
 
 // ---- Telemetry source, chosen per build (see platformio.ini) ------------
@@ -199,9 +199,14 @@ static void infoText(uint8_t page, char *buf, size_t n) {
 #endif
     } else {
         uint32_t up = millis() / 1000;
-        snprintf(buf, n, "v%s " FW_BUILD_ID "\nBuilt %s\nUp %lu:%02lu:%02lu  heap %luK\nRadio link: %s", FW_VERSION, __DATE__,
+        char radio[40];
+        const char *link = telemetry.isLinkAlive() ? "OK" : "none";
+        if (settings.askStreams) snprintf(radio, sizeof(radio), "Link %s  asked %lu ok %lu", link,
+                                          (unsigned long)telemetry.requestsSent(), (unsigned long)telemetry.requestsAccepted());
+        else                     snprintf(radio, sizeof(radio), "Radio link: %s", link);
+        snprintf(buf, n, "v%s " FW_BUILD_ID "\nBuilt %s\nUp %lu:%02lu:%02lu  heap %luK\n%s", FW_VERSION, __DATE__,
                  (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60), (unsigned long)(up % 60),
-                 (unsigned long)(ESP.getFreeHeap() / 1024), telemetry.isLinkAlive() ? "OK" : "none");
+                 (unsigned long)(ESP.getFreeHeap() / 1024), radio);
     }
 }
 
@@ -216,6 +221,7 @@ static void applyLive() {
     backlightSet(settings.screenLevel);
     ledsSetLevel(settings.ledLevel);
     telemetry.configure(BAUD_RATES[settings.baudIdx], settings.protocol); // no-op if unchanged
+    telemetry.setAskStreams(settings.askStreams);
 #if defined(RELAY_WIFI)
     if (strcmp(appliedAp, settings.apName) != 0 || strcmp(appliedPass, settings.apPass) != 0) {
         strcpy(appliedAp, settings.apName);
@@ -301,6 +307,7 @@ void setup() {
 
     inputBegin();
     telemetry.setProtocol(settings.protocol);
+    telemetry.setAskStreams(settings.askStreams);
 #if defined(TELEMETRY_VIA_WIFI)
     wifiSource.begin(TELEMETRY_WIFI_SSID, TELEMETRY_WIFI_UDP_PORT);
 #elif defined(TELEMETRY_VIA_ESPNOW)

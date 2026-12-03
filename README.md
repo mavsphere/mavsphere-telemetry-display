@@ -21,7 +21,8 @@ Part of the [MavSphere](https://github.com/mavsphere) project.
 - **More pages:** vario with optional tones, flight summary and battery detail.
 - **Find a lost aircraft:** the last position is kept and saved, shown as distance and bearing, coordinates and a QR code that opens a map.
 - **Status page:** flight mode, armed state, battery, GPS fix and satellites, radio signal, climb rate, distance and bearing to home, flight time.
-- **Settings menu on the unit** (hold a button for 3 s): units, dial ranges, alerts, LED and screen brightness, protocol, radio baud rate, Wi-Fi info.
+- **Settings menu on the unit** (hold a button for 3 s), in groups: units, dial ranges, alerts, LED and screen brightness, protocol, radio baud rate, Wi-Fi info.
+- **Ask for streams (optional):** a unit wired to the radio can request the MAVLink data it needs, instead of you setting stream rates. Off by default, as it transmits.
 - **Update over Wi-Fi:** screen builds take new firmware from a browser, from a page the unit serves itself.
 - **Optional protection:** a Wi-Fi password and a lock on the web page's settings. Both off by default.
 - **Wi-Fi relay:** one unit with the radio becomes an access point and re-broadcasts the telemetry. Other displays, Mission Planner or QGroundControl listen on UDP 14550; any number of displays can instead listen to its ESP-NOW broadcast.
@@ -112,7 +113,8 @@ environment in the PlatformIO toolbar first.
 
 Then on the flight controller, send the telemetry streams the display needs
 (ATTITUDE, VFR_HUD, GLOBAL_POSITION_INT, and for the status page and battery
-alert SYS_STATUS and GPS_RAW_INT: set `SRx_EXT_STAT`). Details in [docs/usage.md](docs/usage.md).
+alert SYS_STATUS and GPS_RAW_INT: set `SRx_EXT_STAT`), or turn on **Ask for
+streams** so the display requests them. Details in [docs/usage.md](docs/usage.md).
 
 ## Documentation
 
@@ -130,11 +132,12 @@ alert SYS_STATUS and GPS_RAW_INT: set `SRx_EXT_STAT`). Details in [docs/usage.md
 
 Tested on real hardware: both displays, the LR868-F radio link, the Wi-Fi relay,
 a T-Display relay build and update over Wi-Fi. The settings menu, LED strip, status page, web
-page and the GPS-only mode were verified in a PC build with simulated data.
+page and the GPS-only mode were verified in a PC build with simulated data. The
+menu has since been regrouped.
 
 **Not yet tried on hardware:** CRSF, LTM and S.Port, ESP-NOW, the captive portal
 and `mavsphere.local`, the new alerts, buzzer and pages, auto-ranging, the find
-and map pages, the Wi-Fi password and settings lock, and the M10 setup script. If you hit something on real hardware, please open an issue.
+and map pages, the Wi-Fi password and settings lock, the grouped menu, asking for streams, and the M10 setup script. If you hit something on real hardware, please open an issue.
 
 ## Contributing
 

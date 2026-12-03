@@ -57,7 +57,7 @@ static void handleSet() {
     xSemaphoreTake(lock, portMAX_DELAY);
     Settings s = settingsPending ? pendingSettings : snapSettings;
     static const char *keys[] = {"su", "au", "os", "aa", "ba", "led", "scr", "bd", "ap", "pr",
-                                 "sr", "ar", "mn", "bv", "mh", "lq", "ga", "bz", "vb", "xp", "af", "pw", "pwoff"};
+                                 "sr", "ar", "mn", "bv", "mh", "lq", "ga", "bz", "vb", "xp", "af", "pw", "pwoff", "rq"};
     for (const char *k : keys) {
         if (server.hasArg(k)) settingsApply(s, k, server.arg(k).c_str());
     }

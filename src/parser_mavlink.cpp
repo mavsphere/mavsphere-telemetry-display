@@ -6,6 +6,26 @@
 // battle-tested framing/CRC state machine - deliberately NOT hand-rolled.
 #include <common/mavlink.h>
 
+// Who the display says it is. Deliberately not 255, the usual ground station
+// id: no heartbeat is sent, so ArduPilot's GCS failsafe is not involved.
+static constexpr uint8_t MY_SYSTEM = 253;
+static constexpr uint8_t MY_COMPONENT = MAV_COMP_ID_ONBOARD_COMPUTER;
+
+size_t MavlinkParser::streamRequest(uint32_t nowMs, uint8_t *out) {
+    static_assert(REQUEST_MAX >= MAVLINK_NUM_NON_PAYLOAD_BYTES + MAVLINK_MSG_ID_COMMAND_LONG_LEN, "request buffer too small");
+    if (!vehicle_) return 0;
+    int i = asker_.due(nowMs);
+    if (i < 0) return 0;
+    const WantedStream &w = StreamAsker::WANTED[i];
+    mavlink_message_t msg;
+    // Channel 1 keeps the outgoing sequence numbers apart from reception.
+    mavlink_msg_command_long_pack_chan(MY_SYSTEM, MY_COMPONENT, MAVLINK_COMM_1, &msg,
+                                       vehicle_, MAV_COMP_ID_AUTOPILOT1, MAV_CMD_SET_MESSAGE_INTERVAL, 0,
+                                       (float)w.msgId, (float)w.intervalUs, 0, 0, 0, 0, 0);
+    sent_++;
+    return mavlink_msg_to_send_buffer(out, &msg);
+}
+
 bool MavlinkParser::feed(uint8_t c) {
     static_assert(sizeof(mavlink_message_t) <= sizeof(msgBuf_), "message buffer too small");
     mavlink_message_t msg;
@@ -24,7 +44,16 @@ void MavlinkParser::apply(TelemetryStore &store) {
     mavlink_message_t msg;
     memcpy(&msg, msgBuf_, sizeof(msg));
 
+    if (autopilot_) asker_.saw(msg.msgid, millis());
+
     switch (msg.msgid) {
+        case MAVLINK_MSG_ID_COMMAND_ACK: {
+            mavlink_command_ack_t ack;
+            mavlink_msg_command_ack_decode(&msg, &ack);
+            if (ack.command == MAV_CMD_SET_MESSAGE_INTERVAL && ack.result == MAV_RESULT_ACCEPTED &&
+                (ack.target_system == MY_SYSTEM || ack.target_system == 0)) accepted_++;
+            break;
+        }
         case MAVLINK_MSG_ID_RADIO_STATUS: {
             mavlink_radio_status_t rs;
             mavlink_msg_radio_status_decode(&msg, &rs);
@@ -35,6 +64,8 @@ void MavlinkParser::apply(TelemetryStore &store) {
             mavlink_heartbeat_t hb;
             mavlink_msg_heartbeat_decode(&msg, &hb);
             store.heartbeat();
+            vehicle_ = msg.sysid;
+            asker_.heartbeat(millis());
             char mode[MODE_TEXT_MAX];
             flightModeName(hb.type, hb.custom_mode, mode, sizeof(mode));
             store.mode(mode);
