@@ -128,13 +128,13 @@ alert SYS_STATUS and GPS_RAW_INT: set `SRx_EXT_STAT`). Details in [docs/usage.md
 
 ## Status
 
-Tested on real hardware: both displays, the LR868-F radio link, the Wi-Fi relay
-and a T-Display relay build. The settings menu, LED strip, status page, web
+Tested on real hardware: both displays, the LR868-F radio link, the Wi-Fi relay,
+a T-Display relay build and update over Wi-Fi. The settings menu, LED strip, status page, web
 page and the GPS-only mode were verified in a PC build with simulated data.
 
 **Not yet tried on hardware:** CRSF, LTM and S.Port, ESP-NOW, the captive portal
 and `mavsphere.local`, the new alerts, buzzer and pages, auto-ranging, the find
-and map pages, update over Wi-Fi, the Wi-Fi password and settings lock, and the M10 setup script. If you hit something on real hardware, please open an issue.
+and map pages, the Wi-Fi password and settings lock, and the M10 setup script. If you hit something on real hardware, please open an issue.
 
 ## Contributing
 
