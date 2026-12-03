@@ -126,12 +126,13 @@ static const int RADIO_ITEMS = 4; // protocol, baud, ask for streams, back
 #ifdef DISPLAY_TDISPLAY
 static void next(int n) { for (int i = 0; i < n; i++) press(BTN_B, 200); }
 static void change() { press(BTN_A, 200); }
-static void leave() { press(BTN_B, 1700); }
+static void up() { press(BTN_B, 1700); }
 #else
 static void next(int n) { for (int i = 0; i < n; i++) press(BTN_B, 1700); }
 static void change() { press(BTN_B, 200); }
-static void leave() { fake_pin[BTN_B] = 0; run(3300); fake_pin[BTN_B] = 1; run(300); }
+static void up() { fake_pin[BTN_B] = 0; run(3300); fake_pin[BTN_B] = 1; run(300); }
 #endif
+static void leave() { up(); up(); } // from inside a group: to the top, then save and exit
 static void openMenu() { fake_pin[BTN_B] = 0; run(3300); fake_pin[BTN_B] = 1; run(300); }
 // From the top level: open group g (0 Display .. 4 System) and move to item i.
 static void openAt(int g, int i) { openMenu(); next(g); change(); next(i); }
@@ -607,7 +608,11 @@ int main() {
     next(RADIO_ITEMS - 1); change();                                        // Back
     next(1); change(); snprintf(fn,64,"%scfg_info0.ppm",tag); shot(fn);     // System: info
     change(); snprintf(fn,64,"%scfg_info1.ppm",tag); shot(fn);
-    leave();                                                                // save and exit from inside a group
+    up(); snprintf(fn,64,"%scfg_up.ppm",tag); shot(fn);                     // hold in a group: back to the groups
+    CHECK(nvs.count("su") == 0);                                            // still in the menu
+    next(3); change(); next(1); up();                                       // System -> Display: open it and come back
+    CHECK(nvs.count("su") == 0);
+    up();                                                                   // hold at the top: save and exit
     CHECK(nvs["sr"] == 0);
     CHECK(nvs["su"] == 1); CHECK(nvs["au"] == 1);
     printf("saved: speedUnit=%g altUnit=%g overspeed=%.2f m/s led=%g\n", nvs["su"], nvs["au"], nvs["os"], nvs["led"]);

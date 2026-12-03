@@ -111,14 +111,12 @@ void ConfigUI::begin(lv_obj_t *parent, InfoProvider info) {
         lv_obj_align(lblValue_, LV_ALIGN_TOP_MID, 0, 92);
         lv_obj_align(lblInfo_, LV_ALIGN_TOP_MID, 0, 84);
         lv_obj_align(lblHint_, LV_ALIGN_BOTTOM_MID, 0, -28);
-        lv_label_set_text(lblHint_, "tap: change   hold: next\nhold 3 s: save & exit");
     } else {
         lv_obj_align(lblTitle_, LV_ALIGN_TOP_LEFT, 6, 3);
         lv_obj_align(lblName_, LV_ALIGN_TOP_LEFT, 6, 20);
         lv_obj_align(lblValue_, LV_ALIGN_TOP_LEFT, 6, 50);
         lv_obj_align(lblInfo_, LV_ALIGN_TOP_LEFT, 6, 44);
         lv_obj_align(lblHint_, LV_ALIGN_BOTTOM_LEFT, 6, -3);
-        lv_label_set_text(lblHint_, "A:change  B:next  hold B:save");
     }
 }
 
@@ -156,6 +154,10 @@ void ConfigUI::render(const Settings &s) {
     snprintf(buf, sizeof(buf), "%s  %d/%d", m.title, position, count);
     lv_label_set_text(lblTitle_, buf);
     lv_label_set_text(lblName_, ITEM_NAMES[item_]);
+    if (SCREEN_ROUND) lv_label_set_text(lblHint_, menu_ ? "tap: change   hold: next\nhold 3 s: groups"
+                                                       : "tap: select   hold: next\nhold 3 s: save & exit");
+    else              lv_label_set_text(lblHint_, menu_ ? "A:change  B:next  hold B:groups"
+                                                       : "A:open  B:next  hold B:save");
 
     bool showInfo = item_ == CI_INFO;
     if (showInfo) {
@@ -210,8 +212,8 @@ void ConfigUI::render(const Settings &s) {
         case CI_UPDATE:    snprintf(buf, sizeof(buf), "%s", refusal_ ? refusal_ : confirmUpdate_ ? "Press again" : "Start"); break;
         case CI_STREAMS:   snprintf(buf, sizeof(buf), s.askStreams ? "On" : "Off"); break;
         case CI_G_DISPLAY: case CI_G_ALERTS: case CI_G_LIGHTS: case CI_G_RADIO: case CI_G_SYSTEM:
-                           snprintf(buf, sizeof(buf), "Open"); break;
-        case CI_BACK:      snprintf(buf, sizeof(buf), "Press"); break;
+                           snprintf(buf, sizeof(buf), INPUT_HAS_SECOND_BUTTON ? "A: open" : "Tap: open"); break;
+        case CI_BACK:      snprintf(buf, sizeof(buf), INPUT_HAS_SECOND_BUTTON ? "Press A" : "Tap"); break;
         case CI_RESETMAX:
             snprintf(buf, sizeof(buf), millis() < doneUntilMs_ ? "Done" : "Press to reset");
             break;
@@ -220,15 +222,25 @@ void ConfigUI::render(const Settings &s) {
     lv_label_set_text(lblValue_, buf);
 }
 
+void ConfigUI::goUp() {
+    menu_ = 0;
+    pos_ = topPos_;
+    item_ = MENUS[0].items[pos_];
+    infoPage_ = 0;
+    confirmUpdate_ = false;
+    refusal_ = nullptr;
+}
+
 ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
     ConfigOutcome out;
     int dir = 0;
     bool next = false;
+    bool hold = false; // the long hold: up from a group, out from the top
 
     if (INPUT_HAS_SECOND_BUTTON) {
         if (ev.button == 0) {
             if (ev.type == PressType::SHORT) next = true;
-            else out.exit = true;                       // B long: save and exit
+            else hold = true;                           // B long
         } else {
             if (ev.type == PressType::SHORT) dir = +1;  // A short: change
             else if (ev.type == PressType::LONG) dir = -1; // A long: change back
@@ -236,7 +248,12 @@ ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
     } else {
         if (ev.type == PressType::SHORT) dir = +1;
         else if (ev.type == PressType::LONG) next = true;
-        else if (ev.type == PressType::VLONG) out.exit = true;
+        else if (ev.type == PressType::VLONG) hold = true;
+    }
+
+    if (hold) {
+        if (menu_) goUp();
+        else       out.exit = true;
     }
 
     if (next) {
@@ -335,9 +352,7 @@ ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
                 item_ = MENUS[menu_].items[0];
                 break;
             case CI_BACK:
-                menu_ = 0;
-                pos_ = topPos_;
-                item_ = MENUS[0].items[pos_];
+                goUp();
                 break;
             case CI_EXIT:
                 out.exit = true; break;

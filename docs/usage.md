@@ -6,7 +6,7 @@
 |---|---|---|
 | Short (tap / button) | Next page | Change the value |
 | Hold 1.5 s | Reset the recorded maximums | Next item (round board) |
-| Hold 3 s | Open the settings menu | Save and exit (round board) |
+| Hold 3 s | Open the settings menu | Back to the groups, or save and exit (round board) |
 
 Pages, in order: artificial horizon, airspeed, ground speed, altitude, status,
 vario, flight summary, battery, find, map. Turn **Extra pages** off to leave out
@@ -16,14 +16,15 @@ while powering up: that enters download mode.
 
 **T-Display** has two buttons. Either one steps through the pages. In the
 menu, **A** (left, GPIO0) changes the value (hold: change it back) and **B**
-(right, GPIO35) goes to the next item (hold: save and exit). Open the menu by
+(right, GPIO35) goes to the next item (hold: back to the groups, then save and exit). Open the menu by
 holding **B** for 3 seconds.
 
 ## Settings menu
 
 Settings are in groups. **Change** on a group opens it, **next** steps through
-it, and **change** on **Back** returns to the top. Save and exit (hold **B**, or
-hold 3 s on the round board) works from anywhere.
+it. A long hold (hold **B**, or hold 3 s on the round board) goes back to the
+groups; the same hold there saves and exits. Changing **Back**, the last entry
+of each group, also returns.
 
 | Group | Settings |
 |---|---|

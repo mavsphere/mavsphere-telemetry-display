@@ -5,12 +5,12 @@
 
 // On-device settings menu. Hold the primary button for 3 s to open it.
 // Settings are in groups: "change" on a group opens it, and each group ends in
-// "Back". Saving and leaving works from anywhere.
+// "Back". The long hold also goes back to the top, and from there saves and exits.
 //
 //   Two buttons (T-Display):  A short = change value, A long = change back,
-//                             B short = next item, B long = save and exit.
+//                             B short = next item, B long = up / save and exit.
 //   One button (round board): tap = change value, hold = next item,
-//                             hold 3 s = save and exit.
+//                             hold 3 s = up / save and exit.
 // The last top-level item, "Save & exit", also exits when you "change" it.
 
 constexpr uint8_t CONFIG_INFO_PAGES = 2;
@@ -38,6 +38,7 @@ public:
 
 private:
     void render(const Settings &s);
+    void goUp(); // from a group to the top level
 
     lv_obj_t *lblTitle_ = nullptr;
     lv_obj_t *lblName_ = nullptr;
