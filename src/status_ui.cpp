@@ -56,7 +56,7 @@ void StatusUI::update(const TelemetrySnapshot &d, bool linkAlive, const Settings
         n += snprintf(text + n, sizeof(text) - n, AMBER "GPS ONLY" END "  no autopilot\n");
     } else {
         flightModeName(d.mavType, d.customMode, mode, sizeof(mode));
-        n += snprintf(text + n, sizeof(text) - n, "%s  %s\n", mode,
+        n += snprintf(text + n, sizeof(text) - n, "MODE %s  %s\n", mode,
                       d.armed ? GREEN "ARMED" END : AMBER "DISARMED" END);
     }
 

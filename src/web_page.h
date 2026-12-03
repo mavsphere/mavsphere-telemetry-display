@@ -93,7 +93,7 @@ const FIX=['NO GPS','NO FIX','2D','3D','DGPS','RTK FLT','RTK FIX'];
 function render(){
  const s=S,ss=SS[s.su]||1,sn=SN[s.su]||'m/s',as=AS[s.au]||1,an=AN[s.au]||'m';
  $('link').textContent=s.link?'LINK OK':'NO LINK';$('link').className='pill '+(s.link?'ok':'bad');
- $('mode').textContent=s.link?(s.nmea?'GPS ONLY':s.mode):'--';
+ $('mode').textContent=s.link?(s.nmea?'GPS ONLY':'MODE '+s.mode):'MODE --';
  $('arm').textContent=s.nmea?'':(s.armed?'ARMED':'DISARMED');$('arm').className='pill '+(s.armed?'ok':'warn');
  horizon(s.roll,s.pitch,s.att);
  const ds=[['d0',s.asp,'masp',s.vfr,s.aOver,'m0'],['d1',s.gs,'mgs',s.gsok,false,'m1']];
