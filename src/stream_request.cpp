@@ -2,12 +2,12 @@
 
 // Modest rates: radio links, LoRa in particular, have little room.
 const WantedStream StreamAsker::WANTED[StreamAsker::COUNT] = {
-    {30, 250000},   // ATTITUDE, 4 Hz
-    {74, 500000},   // VFR_HUD, 2 Hz
-    {33, 500000},   // GLOBAL_POSITION_INT, 2 Hz
-    {24, 1000000},  // GPS_RAW_INT, 1 Hz
-    {1, 1000000},   // SYS_STATUS, 1 Hz
-    {147, 2000000}, // BATTERY_STATUS, 0.5 Hz
+    {30, 250000, "ATTITUDE"},
+    {74, 500000, "VFR_HUD"},
+    {33, 500000, "GLOBAL_POSITION_INT"},
+    {24, 1000000, "GPS_RAW_INT"},
+    {1, 1000000, "SYS_STATUS"},
+    {147, 2000000, "BATTERY_STATUS"},
 };
 
 static constexpr uint32_t HEARTBEAT_LOST_MS = 3500;
@@ -34,13 +34,22 @@ void StreamAsker::saw(uint32_t msgId, uint32_t nowMs) {
     for (int i = 0; i < COUNT; i++) {
         if (WANTED[i].msgId != msgId) continue;
         seen_[i] = true;
+        arrived_[i]++;
         seenMs_[i] = nowMs;
         tries_[i] = 0;
     }
 }
 
+bool StreamAsker::linked(uint32_t nowMs) const { return linked_ && nowMs - heartbeatMs_ <= HEARTBEAT_LOST_MS; }
+
+uint32_t StreamAsker::takeCount(int i) {
+    uint32_t n = arrived_[i];
+    arrived_[i] = 0;
+    return n;
+}
+
 int StreamAsker::due(uint32_t nowMs) {
-    if (!linked_ || nowMs - heartbeatMs_ > HEARTBEAT_LOST_MS) return -1; // never talk to silence
+    if (!linked(nowMs)) return -1; // never talk to silence
     if (sent_ && nowMs - sentMs_ < SPACING_MS) return -1;
     for (int i = 0; i < COUNT; i++) {
         uint32_t last = seen_[i] ? seenMs_[i] : sinceMs_;

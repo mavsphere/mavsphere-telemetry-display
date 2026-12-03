@@ -90,4 +90,5 @@ void TelemetryLink::poll() {
         size_t n = mavlink_.streamRequest(millis(), frame);
         if (n) uart_->write(frame, n);
     }
+    mavlink_.report(millis(), askStreams_);
 }

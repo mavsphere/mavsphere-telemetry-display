@@ -143,13 +143,18 @@ stream rates for the radio's serial port so that ATTITUDE (Extra1), VFR_HUD
 (Extra2) and GLOBAL_POSITION_INT (Position) are sent. The status page and
 battery alerts also need SYS_STATUS and GPS_RAW_INT, which is `SRx_EXT_STAT`,
 and BATTERY_STATUS (`SRx_EXTRA3`) for capacity used.
+
+**ArduPilot 4.7 renamed these** from `SRx_` to `MAVn_`, numbered from 1: `SR0_`
+is now `MAV1_` and `SR1_` is `MAV2_`, so `SRx_EXT_STAT` is `MAVn_EXT_STAT`.
+
 Radio signal shows `--` if your radio doesn't send RADIO_STATUS.
 
 ## Letting the display ask for its data
 
 With **Radio > Ask for streams** on, a unit wired to the radio asks an ArduPilot
 flight controller (4.0 or later) for any of these that isn't arriving, so you
-don't need to set the `SRx_` rates:
+don't need to set the stream rate parameters (`SRx_`, called `MAVn_` from
+ArduPilot 4.7, see [above](#what-the-flight-controller-must-send)):
 
 | Message | Rate asked for |
 |---|---|
@@ -170,7 +175,25 @@ turning it on:
 - If the flight controller is set to accept commands only from your ground station's system id, it will ignore these.
 - If you also use a ground station through the same radio pair, only one thing can drive the ground radio's serial input. Don't wire the display's TX in parallel with a laptop or a second display.
 
-To see whether it is working, open **System > Wi-Fi & system info** and tap
+### Watching it on USB serial
+
+With the unit on USB, `pio device monitor -b 115200`. On a unit wired to the
+radio, while it hears a MAVLink flight controller:
+
+```
+[streams] flight controller heartbeat heard (system 1)
+[streams] asked for ATTITUDE at 4 Hz
+[streams] reply: accepted
+[streams] asking ON, asked 6, accepted 6. Hz: ATTITUDE 4.0 VFR_HUD 2.0 GLOBAL_POSITION_INT 2.0 GPS_RAW_INT 1.0 SYS_STATUS 1.0 BATTERY_STATUS 0.5
+```
+
+The last line repeats every 10 s, whether asking is on or off, and shows what is
+actually arriving. A message with a rate but no "asked for" line since the flight
+controller started was set up by its stream parameters, a ground station, or an
+earlier request. Replies don't say which message they answer. The display never
+sends a heartbeat; the one reported is the flight controller's.
+
+Without the monitor, open **System > Wi-Fi & system info** and tap
 through to the second page: **asked** counts requests sent and **ok** counts
 those the flight controller accepted. Asked rising with ok at 0 means the
 requests or the replies aren't getting through: check the TX wire first.

@@ -28,6 +28,9 @@ public:
     uint32_t requestsSent() const { return mavlink_.requestsSent(); }
     uint32_t requestsAccepted() const { return mavlink_.requestsAccepted(); }
 
+    // Where to write MAVLink stream diagnostics; nullptr (the default) is silent.
+    void setLog(MavlinkParser::LogLine log) { mavlink_.setLog(log); }
+
     // Called with each chunk of raw bytes from the UART, before parsing, so a
     // relay can forward them unchanged.
     using ByteTap = void (*)(const uint8_t *data, size_t len);

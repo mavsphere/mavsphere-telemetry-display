@@ -5,11 +5,41 @@
 // github.com/mavlink/c_library_v2). mavlink_parse_char() is the standard,
 // battle-tested framing/CRC state machine - deliberately NOT hand-rolled.
 #include <common/mavlink.h>
+#include <stdio.h>
+
+static constexpr uint32_t REPORT_MS = 10000;
 
 // Who the display says it is. Deliberately not 255, the usual ground station
 // id: no heartbeat is sent, so ArduPilot's GCS failsafe is not involved.
 static constexpr uint8_t MY_SYSTEM = 253;
 static constexpr uint8_t MY_COMPONENT = MAV_COMP_ID_ONBOARD_COMPUTER;
+
+void MavlinkParser::report(uint32_t nowMs, bool asking) {
+    if (!log_) return;
+    char line[240];
+    bool linked = asker_.linked(nowMs);
+    if (linked != reportLinked_) {
+        reportLinked_ = linked;
+        if (linked) {
+            snprintf(line, sizeof(line), "[streams] flight controller heartbeat heard (system %u)", (unsigned)vehicle_);
+            log_(line);
+            reportMs_ = nowMs;
+            for (int i = 0; i < StreamAsker::COUNT; i++) asker_.takeCount(i);
+        } else {
+            log_("[streams] flight controller heartbeat lost");
+        }
+    }
+    uint32_t elapsed = nowMs - reportMs_;
+    if (!linked || elapsed < REPORT_MS) return;
+    reportMs_ = nowMs;
+    size_t n = snprintf(line, sizeof(line), "[streams] asking %s, asked %lu, accepted %lu. Hz:", asking ? "ON" : "off",
+                        (unsigned long)sent_, (unsigned long)accepted_);
+    for (int i = 0; i < StreamAsker::COUNT && n < sizeof(line); i++) {
+        n += snprintf(line + n, sizeof(line) - n, " %s %.1f", StreamAsker::WANTED[i].name,
+                      asker_.takeCount(i) * 1000.0f / elapsed);
+    }
+    log_(line);
+}
 
 size_t MavlinkParser::streamRequest(uint32_t nowMs, uint8_t *out) {
     static_assert(REQUEST_MAX >= MAVLINK_NUM_NON_PAYLOAD_BYTES + MAVLINK_MSG_ID_COMMAND_LONG_LEN, "request buffer too small");
@@ -23,6 +53,11 @@ size_t MavlinkParser::streamRequest(uint32_t nowMs, uint8_t *out) {
                                        vehicle_, MAV_COMP_ID_AUTOPILOT1, MAV_CMD_SET_MESSAGE_INTERVAL, 0,
                                        (float)w.msgId, (float)w.intervalUs, 0, 0, 0, 0, 0);
     sent_++;
+    if (log_) {
+        char line[80];
+        snprintf(line, sizeof(line), "[streams] asked for %s at %g Hz", w.name, 1000000.0 / w.intervalUs);
+        log_(line);
+    }
     return mavlink_msg_to_send_buffer(out, &msg);
 }
 
@@ -50,8 +85,16 @@ void MavlinkParser::apply(TelemetryStore &store) {
         case MAVLINK_MSG_ID_COMMAND_ACK: {
             mavlink_command_ack_t ack;
             mavlink_msg_command_ack_decode(&msg, &ack);
-            if (ack.command == MAV_CMD_SET_MESSAGE_INTERVAL && ack.result == MAV_RESULT_ACCEPTED &&
-                (ack.target_system == MY_SYSTEM || ack.target_system == 0)) accepted_++;
+            if (ack.command != MAV_CMD_SET_MESSAGE_INTERVAL ||
+                (ack.target_system != MY_SYSTEM && ack.target_system != 0)) break;
+            bool ok = ack.result == MAV_RESULT_ACCEPTED;
+            if (ok) accepted_++;
+            if (log_) { // the reply doesn't say which message it is about
+                char line[64];
+                if (ok) snprintf(line, sizeof(line), "[streams] reply: accepted");
+                else    snprintf(line, sizeof(line), "[streams] reply: refused (MAV_RESULT %u)", (unsigned)ack.result);
+                log_(line);
+            }
             break;
         }
         case MAVLINK_MSG_ID_RADIO_STATUS: {

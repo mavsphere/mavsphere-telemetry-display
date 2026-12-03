@@ -328,6 +328,9 @@ static void updateModeTests(const char *tag) {
     nvs["upd"] = 1; setup(); restarts = 0; fake_ms += 9 * 60 * 1000; run(100); CHECK(restarts == 0); fake_ms += 2 * 60 * 1000; run(100); CHECK(restarts > 0);
 }
 
+static std::vector<std::string> logged;
+static int logCount(const char *text) { int n = 0; for (auto &l : logged) n += l.find(text) != std::string::npos; return n; }
+
 // Asking the flight controller for missing messages, through TelemetryLink.
 static void streamTests() {
     static HardwareSerial port; TelemetryLink l; fake_ms = 1000000;
@@ -337,12 +340,18 @@ static void streamTests() {
     std::vector<uint8_t> beat; sendMsg([&](mavlink_message_t *m) { mavlink_heartbeat_t h = {}; h.type = 1; h.autopilot = 3; mavlink_msg_heartbeat_encode(7, 1, m, &h); }, 7, 1, &beat);
     // heartbeat once a second for `s` seconds, with `extra` alongside
     auto fly = [&](int s, const std::vector<uint8_t> &extra) { for (int i = 0; i < s * 100; i++) { if (i % 100 == 0) { push(beat); push(extra); } l.poll(); fake_ms += 10; } };
+    l.setLog([](const char *s) { logged.push_back(s); });
     fly(30, {}); CHECK(port.tx.empty());                                      // off: not a byte
+    CHECK(logCount("heartbeat heard (system 7)") == 1); CHECK(logCount("asking off, asked 0, accepted 0") >= 2); CHECK(logCount("asked for") == 0);
+    logged.clear(); fly(21, all);                                             // rates are reported whoever set them up
+    CHECK(logCount("ATTITUDE 1.0") >= 1); CHECK(logCount("BATTERY_STATUS 0.0") >= 1);
+    logged.clear();
     l.setAskStreams(true); port.tx.clear(); fake_ms += 10000;
     fly(4, {}); CHECK(port.tx.empty());                                       // a new link gets 5 s to start streaming
     int others = 0; fly(4, {}); auto c = commands(port.tx, &others);
     CHECK(c.size() == 6); CHECK(others == 0);                                 // everything, once each, and never a heartbeat
     const int ids[] = {30, 74, 33, 24, 1, 147}, us[] = {250000, 500000, 500000, 1000000, 1000000, 2000000};
+    CHECK(logCount("asked for ATTITUDE at 4 Hz") == 1); CHECK(logCount("asked for BATTERY_STATUS at 0.5 Hz") == 1);
     for (size_t i = 0; i < c.size() && i < 6; i++) { CHECK((int)c[i].param1 == ids[i]); CHECK((int)c[i].param2 == us[i]); CHECK(c[i].command == MAV_CMD_SET_MESSAGE_INTERVAL); CHECK(c[i].target_system == 7 && c[i].target_component == 1); }
     // retries: three quick ones in all, then once a minute
     port.tx.clear(); fly(25, {}); CHECK(commands(port.tx).size() == 12);
@@ -355,13 +364,16 @@ static void streamTests() {
     // silence: nothing is sent
     port.tx.clear(); for (int i = 0; i < 6000; i++) { l.poll(); fake_ms += 10; } CHECK(port.tx.size() <= 0 || commands(port.tx).size() <= 6);
     port.tx.clear(); for (int i = 0; i < 6000; i++) { l.poll(); fake_ms += 10; } CHECK(port.tx.empty());
+    CHECK(logCount("heartbeat lost") >= 1);
     // another protocol chosen: nothing is sent
     l.setProtocol(SRC_NMEA); port.tx.clear(); fly(20, {}); CHECK(port.tx.empty());
     l.setProtocol(SRC_NONE);
     // accepted replies addressed to us are counted
     const uint32_t before = l.requestsAccepted(); std::vector<uint8_t> acks;
     for (int target : {253, 255}) sendMsg([&](mavlink_message_t *m) { mavlink_command_ack_t a = {}; a.command = MAV_CMD_SET_MESSAGE_INTERVAL; a.result = MAV_RESULT_ACCEPTED; a.target_system = target; mavlink_msg_command_ack_encode(7, 1, m, &a); }, 7, 1, &acks);
-    push(acks); l.poll(); CHECK(l.requestsAccepted() == before + 1); CHECK(l.requestsSent() > 20);
+    logged.clear(); push(acks); l.poll(); CHECK(l.requestsAccepted() == before + 1); CHECK(l.requestsSent() > 20); CHECK(logCount("reply: accepted") == 1);
+    acks.clear(); sendMsg([&](mavlink_message_t *m) { mavlink_command_ack_t a = {}; a.command = MAV_CMD_SET_MESSAGE_INTERVAL; a.result = MAV_RESULT_DENIED; a.target_system = 253; mavlink_msg_command_ack_encode(7, 1, m, &a); }, 7, 1, &acks);
+    push(acks); l.poll(); CHECK(logCount("reply: refused (MAV_RESULT 2)") == 1);
     // never without a heartbeat from an autopilot: a bare radio or GPS stays unaddressed
     static HardwareSerial quiet; TelemetryLink q; q.begin(quiet, 57600, 1, 2); q.setAskStreams(true);
     for (int i = 0; i < 3000; i++) { if (i % 100 == 0) for (uint8_t b : frame(t, 191)) quiet.q.push_back(b); q.poll(); fake_ms += 10; }

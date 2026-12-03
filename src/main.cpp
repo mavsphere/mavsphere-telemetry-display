@@ -246,6 +246,9 @@ static void closeConfig() {
 
 void setup() {
     Serial.begin(115200);
+#if ARDUINO_USB_CDC_ON_BOOT
+    Serial.setTxTimeoutMs(0); // built-in USB: never stall the display when nothing is reading
+#endif
 
     prefs.begin("instrument", false);
     settingsLoad(prefs, settings);
@@ -308,6 +311,7 @@ void setup() {
     inputBegin();
     telemetry.setProtocol(settings.protocol);
     telemetry.setAskStreams(settings.askStreams);
+    telemetry.setLog([](const char *line) { Serial.println(line); });
 #if defined(TELEMETRY_VIA_WIFI)
     wifiSource.begin(TELEMETRY_WIFI_SSID, TELEMETRY_WIFI_UDP_PORT);
 #elif defined(TELEMETRY_VIA_ESPNOW)

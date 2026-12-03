@@ -30,6 +30,12 @@ public:
     uint32_t requestsSent() const { return sent_; }
     uint32_t requestsAccepted() const { return accepted_; }
 
+    // Diagnostics, a line at a time (to the USB serial port): the heartbeat
+    // coming and going, requests, replies, and every 10 s the rates arriving.
+    using LogLine = void (*)(const char *line);
+    void setLog(LogLine log) { log_ = log; }
+    void report(uint32_t nowMs, bool asking);
+
 private:
     // The decoded message, kept opaque so only the .cpp needs the MAVLink headers.
     uint8_t msgBuf_[300];
@@ -37,6 +43,9 @@ private:
     StreamAsker asker_;
     uint8_t vehicle_ = 0;      // the autopilot's system id, 0 until heard
     uint32_t sent_ = 0, accepted_ = 0;
+    LogLine log_ = nullptr;
+    bool reportLinked_ = false;
+    uint32_t reportMs_ = 0;    // start of the interval being counted
 };
 
 class NmeaSource : public TelemetryParser {

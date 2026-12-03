@@ -9,6 +9,7 @@
 struct WantedStream {
     uint32_t msgId;
     uint32_t intervalUs; // the rate asked for
+    const char *name;
 };
 
 class StreamAsker {
@@ -23,6 +24,11 @@ public:
     // The index into WANTED to ask for now, or -1.
     int due(uint32_t nowMs);
 
+    // True while the autopilot's heartbeat is being heard.
+    bool linked(uint32_t nowMs) const;
+    // How many of WANTED[i] have arrived since the last call, for the log.
+    uint32_t takeCount(int i);
+
 private:
     bool linked_ = false;
     uint32_t heartbeatMs_ = 0;
@@ -33,4 +39,5 @@ private:
     uint32_t askedMs_[COUNT] = {0};
     uint8_t tries_[COUNT] = {0}; // requests since it was last seen
     bool seen_[COUNT] = {false};
+    uint32_t arrived_[COUNT] = {0};
 };
