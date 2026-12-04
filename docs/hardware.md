@@ -19,6 +19,29 @@ The TX wire to the radio is only used if you turn on **Ask for streams**
 ([usage.md](usage.md#letting-the-display-ask-for-its-data)); everything else is
 listen only. The `gateway` build never transmits.
 
+## Parts
+
+Where to start looking, **not a recommendation or a promise that it will work for
+you**. Sellers change listings, one page often offers several variants, and
+boards with the same name can differ. Check the exact model before ordering.
+
+| Part | Choose | Link | Status |
+|---|---|---|---|
+| Rectangular display | LilyGo / TTGO T-Display, the original ESP32. **Not** the S3 | [AliExpress](https://www.aliexpress.com/item/1005006087124634.html) | Bought from this listing |
+| Round display | ESP32-2424S012 (ESP32-C3, 1.28" 240x240), case optional | [AliExpress](https://www.aliexpress.com/item/1005008268789940.html) | Bought from this listing |
+| Radio pair | MicoAir LR868-F for the UK (the page also sells other versions) | [AliExpress](https://www.aliexpress.com/item/1005006776092504.html) | Bought from this listing |
+| GPS, only for [use without a flight controller](gps-only.md) | Foxeer M10Q, for example the 180 size | [AliExpress](https://www.aliexpress.com/item/1005010145138418.html) | **Not tried with this project** |
+
+- **Radio rules:** the LR868-F is sold as a 500 mW radio. Check what power,
+  frequencies and duty cycle are allowed where you fly, and set it up to suit,
+  before using it.
+- **Foxeer GPS:** retailers list it as starting at 115200 baud and 10 Hz, so it
+  needs [setting up](gps-only.md#setting-up-an-m10) first. Whether it can save
+  those settings permanently has not been checked; the setup script reports it.
+  Its compass wires aren't used.
+- **Weight in the aircraft:** retailers list about 8 g for the radio module and
+  7.5 g for the 180 size GPS. Weigh your own, with antenna and wiring.
+
 ## Power
 
 One supply can power both the display board and the ground radio, as long as

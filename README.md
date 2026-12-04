@@ -89,7 +89,8 @@ Finding a lost aircraft:
 
 Radio: an LR868-F LoRa radio pair (air unit on the aircraft, ground unit on the
 display). Any serial MAVLink radio that gives you 3.3 V logic should work.
-Wiring, power and level-shifting notes are in [docs/hardware.md](docs/hardware.md).
+Wiring, power, level-shifting notes and
+[links to parts](docs/hardware.md#parts) are in [docs/hardware.md](docs/hardware.md).
 
 ## Quick start
 
