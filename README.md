@@ -151,17 +151,18 @@ is in [docs/usage.md](docs/usage.md#what-the-flight-controller-must-send).
 
 ## Status
 
-Tested on real hardware: both displays, the LR868-F radio link with MAVLink from
-ArduPilot, the Wi-Fi relay, a T-Display relay build, update over Wi-Fi, the
-grouped settings menu and LED strip alerts on a T-Display. The video above also shows the vario and battery pages on
-real hardware. Without a GPS connected there, anything that needs a position has
-only been seen with simulated data, as have the web page and GPS-only mode.
+Tested on real hardware: both displays, the LR868-F radio link with MAVLink
+from ArduPilot, the Wi-Fi relay, a T-Display relay build, update over Wi-Fi,
+the grouped settings menu and LED strip alerts on a T-Display. The video above
+also shows the vario and battery pages on real hardware. Without a GPS
+connected there, anything that needs a position has only been seen with
+simulated data, as have the web page and GPS-only mode.
 
-**Not yet tried on hardware:** CRSF, LTM and S.Port, ESP-NOW, the captive portal
-and `mavsphere.local`, each of the newer alerts, the buzzer, auto-ranging, the find and map
-pages with a real GPS position, the Wi-Fi password and settings lock, asking for
-streams, the flight log and the M10 setup script. If you hit something on real
-hardware, please open an issue.
+**Not yet tried on hardware:** CRSF, LTM and S.Port, ESP-NOW, the captive
+portal and `mavsphere.local`, each of the newer alerts, the buzzer,
+auto-ranging, the find and map pages with a real GPS position, the Wi-Fi
+password and settings lock, asking for streams, the flight log and the M10
+setup script. If you hit something on real hardware, please open an issue.
 
 ## Contributing
 
