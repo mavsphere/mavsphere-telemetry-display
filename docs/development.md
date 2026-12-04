@@ -15,6 +15,7 @@
 - `src/buzzer.*` - buzzer / vibration patterns
 - `src/stream_request.*` - when to ask the flight controller for a missing message (the frame is built in `parser_mavlink.cpp`)
 - `src/lost.*`, `src/find_ui.*` - last-seen position, find and map pages
+- `src/flight_log.*` - flight recorder in the spare flash partition, and its CSV export ([flight-log.md](flight-log.md))
 - `src/espnow_*` - ESP-NOW packet format and receiver
 - `src/display_config.h` - screen size per display
 - `src/input.*` - touch and buttons: tap or press, and hold
@@ -35,6 +36,8 @@ UI code only reads `TelemetrySnapshot`.
 
 ## Things to know
 
+- Radio data is untrusted: `TelemetryStore` is where NaN and absurd values are refused, so give new values a bound there.
+- Both firmware and host builds compile with warnings on (`-Wall`); the host check treats them as errors.
 - Arduino-ESP32 core 2.0.x (PlatformIO `espressif32` 6.x), GCC 8: the default is `-std=gnu++11`, so no aggregate initialisation of structs with default member initialisers.
 - On the original ESP32, static RAM is about 124 KB: large buffers (the horizon canvas, LVGL's memory) are allocated from the heap.
 - The ESP32 SDK defines a `STATUS` type, which is why the status page enum is called `STATUS_PAGE`.
@@ -60,3 +63,13 @@ with `test/host/run.sh tdisplay_relay round_relay` then
 settings, alerts, menu, LEDs, buzzer, web routes, ESP-NOW, GPS-only mode) for
 five build variants, includes a `-std=gnu++11` syntax check, and a GitHub Actions workflow runs it on every push. It does not
 replace testing on the boards.
+
+## Fuzzing
+
+`test/host/fuzz.sh [rounds] [seed ...]` throws random, damaged and
+correctly-checksummed-but-senseless frames at the five parsers, the ESP-NOW
+filter, the update file check, the web page's settings and the flight log's
+reader, under AddressSanitizer and UndefinedBehaviorSanitizer. It stops on a bad
+memory access or impossible conversion, and fails if a value outside sensible
+bounds gets through. CI runs it on every push. A failure prints its seed; the
+same seed and rounds reproduce it.

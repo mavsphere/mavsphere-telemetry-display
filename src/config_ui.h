@@ -23,6 +23,7 @@ struct ConfigOutcome {
     bool resetMax = false;  // "Reset max values" was chosen
     bool changed = false;   // a setting changed; apply it now
     bool startUpdate = false; // "Firmware update" was confirmed
+    bool eraseLog = false;    // "Erase flight log" was confirmed
 };
 
 class ConfigUI {
@@ -35,6 +36,8 @@ public:
     void tick(const Settings &s);
     // The update asked for can't start now: say why.
     void refuseUpdate(const Settings &s, const char *why);
+    // How the erase asked for went.
+    void eraseResult(const Settings &s, const char *text);
 
 private:
     void render(const Settings &s);
@@ -52,4 +55,6 @@ private:
     uint32_t doneUntilMs_ = 0;
     bool confirmUpdate_ = false;
     const char *refusal_ = nullptr;
+    bool confirmErase_ = false;
+    const char *eraseText_ = nullptr;
 };

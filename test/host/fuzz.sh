@@ -10,10 +10,9 @@ mkdir -p "$DEPS" "$BUILD"
 [ -d "$DEPS/mavlink" ] || git clone -q --depth 1 https://github.com/mavlink/c_library_v2.git "$DEPS/mavlink"
 
 SRC="telemetry_link telemetry_store parser_mavlink parser_nmea parser_crsf parser_ltm parser_sport nmea modes
-     stream_request settings alerts lost state_json ota_image ranges"
+     stream_request settings alerts lost state_json ota_image ranges flight_log"
 FILES=""
 for f in $SRC; do FILES="$FILES $ROOT/src/$f.cpp"; done
-[ -f "$ROOT/src/flight_log.cpp" ] && FILES="$FILES $ROOT/src/flight_log.cpp"
 
 g++ -std=gnu++17 -g -O1 -w -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all \
     -I"$HERE/stub" -I"$ROOT/include" -I"$ROOT/src" -isystem "$DEPS/mavlink" \

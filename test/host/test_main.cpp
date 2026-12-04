@@ -11,6 +11,8 @@
 #include "ota_image.h"
 #include "update_mode.h"
 #include "fw_id.h"
+#include "flight_log.h"
+#include "geo.h"
 #include <Update.h>
 #include <WiFi.h>
 #include "espnow_packet.h"
@@ -382,6 +384,28 @@ static void streamTests() {
 }
 
 // Password, web lock and starting an update, from the menu on the unit.
+// ---- flight log ------------------------------------------------------------
+static std::string logCsv() {
+    std::string out;
+    flightLog.exportCsv([](void *c, const char *t, size_t n) { ((std::string *)c)->append(t, n); }, &out);
+    return out;
+}
+static std::vector<std::vector<std::string>> logRows() {
+    std::vector<std::vector<std::string>> rows;
+    std::string csv = logCsv();
+    for (size_t at = csv.find('\n') + 1; at < csv.size();) {
+        size_t end = csv.find('\n', at);
+        std::vector<std::string> cells(1);
+        for (size_t i = at; i < end; i++) if (csv[i] == ',') cells.push_back(""); else cells.back() += csv[i];
+        rows.push_back(cells);
+        at = end + 1;
+    }
+    return rows;
+}
+// Time passes with the log being offered the same state.
+static void logFor(const TelemetrySnapshot &d, bool link, uint8_t mode, uint32_t ms) {
+    for (uint32_t t = 0; t < ms; t += 100) { fake_ms += 100; flightLog.update(d, link, mode, fake_ms); }
+}
 static void menuTests(const char *tag) {
     char fn[64];
     nmeaOn = false; feedOn = true; tele.armed = true; run(1000);
@@ -393,10 +417,10 @@ static void menuTests(const char *tag) {
     snprintf(fn,64,"%scfg_password.ppm",tag); shot(fn);
     next(1); change(); snprintf(fn,64,"%scfg_lock.ppm",tag); shot(fn);
     next(1);
-    const int UPDATE_AT = 3, SYSTEM_SHOWN = 5;
+    const int UPDATE_AT = 3, SYSTEM_SHOWN = 7;
 #else
     openAt(4, 1);                                                           // no network settings here
-    const int UPDATE_AT = 1, SYSTEM_SHOWN = 3;
+    const int UPDATE_AT = 1, SYSTEM_SHOWN = 5;
 #endif
     change(); snprintf(fn,64,"%scfg_update.ppm",tag); shot(fn); CHECK(restarts == 0);   // asks again
     change(); CHECK(restarts == 0 && nvs["upd"] == 0);                      // armed: refused
@@ -446,6 +470,28 @@ static void menuTests(const char *tag) {
     openAt(3, 2); change(); leave(); CHECK(nvs["rq"] == 0);
     Serial1.tx.clear(); run(30000); CHECK(Serial1.tx.empty());
 #endif
+    // flight log: off until chosen, readable over USB and the web page, erased on request
+    tele.armed = true; run(2000); CHECK(logRows().empty());
+    openAt(4, UPDATE_AT + 1); change(); snprintf(fn,64,"%scfg_log.ppm",tag); shot(fn); leave(); CHECK(nvs["fl"] == 1);
+    run(4000); CHECK(logRows().size() >= 6); CHECK(logRows().back()[2] == "FBWA");
+    auto type = [](const char *s) { for (; *s; s++) Serial.q.push_back((uint8_t)*s); };
+    Serial.tx.clear(); type("log\r\n"); run(200); CHECK(Serial.tx.empty());             // armed: not now
+#ifdef RELAY_WIFI
+    try { captured_task(nullptr); } catch (StopTask&) {}
+    req = Req(); routes["GET /log.csv"](); CHECK(req.code == 200 && req.type == "text/csv");
+    CHECK(req.out.substr(0, 7) == "flight,"); CHECK(std::count(req.out.begin(), req.out.end(), '\n') >= 7);
+    req = Req(); routes["GET /api/state"](); CHECK(req.out.find("\"fl\":1") != std::string::npos);
+#endif
+    openAt(4, UPDATE_AT + 2); change(); change(); run(100); CHECK(!logRows().empty());   // erase refused while armed
+    snprintf(fn,64,"%scfg_log_erase.ppm",tag); shot(fn); leave();
+    tele.armed = false; run(8000);
+    Serial.tx.clear(); type("nonsense that is far too long\nlog\n"); run(200);
+    CHECK(Serial.tx.find("flight,time_s") != std::string::npos); CHECK(Serial.tx.find("FBWA") != std::string::npos);
+    openAt(4, UPDATE_AT + 2); change(); CHECK(!logRows().empty()); change(); CHECK(logRows().empty());
+    leave();
+    openAt(4, UPDATE_AT + 1); change(); change(); leave(); CHECK(nvs["fl"] == 0);
+    const size_t kept = logRows().size();                                     // off: nothing more is written
+    tele.armed = true; run(2000); CHECK(logRows().size() == kept); tele.armed = false; run(1000);
 }
 
 // A GPS module at 1, 5 and 10 Hz, climbing at 3 m/s with +/-0.3 m of noise.
@@ -546,9 +592,72 @@ static void hardeningTests() {
       NEAR(m, 222, 3); NEAR(brg, 90, 1); }
 }
 
+static void logTests() {
+    fakeFlash() = FakeFlash();
+    fake_ms = 10000;
+    CHECK(flightLog.begin()); CHECK(flightLog.flight() == 0); CHECK(logRows().empty());
+    TelemetrySnapshot d;
+    d.armedKnown = true; d.attitudeOk = d.airspeedOk = d.altitudeOk = d.posOk = d.havePos = d.sysOk = d.gpsOk = true;
+    d.rollDeg = -12.5f; d.pitchDeg = 4; d.airspeedMps = 18.25f; d.altRelM = 123.4f; d.latE7 = 548500000; d.lonE7 = -18300000;
+    d.battV = 11.84f; d.battPct = 76; d.sats = 12; d.gpsFix = 3; strcpy(d.modeText, "FBWA");
+
+    logFor(d, true, LOG_FLIGHTS, 5000); CHECK(!flightLog.recording()); CHECK(fakeFlash().writes == 0); // disarmed
+    d.armed = true;
+    logFor(d, true, LOG_OFF, 5000); CHECK(fakeFlash().writes == 0);
+    logFor(d, true, LOG_FLIGHTS, 10000); CHECK(flightLog.recording()); CHECK(flightLog.flight() == 1);
+    auto rows = logRows(); CHECK(rows.size() >= 19 && rows.size() <= 21); CHECK(rows[0].size() == 21);
+    CHECK(rows[0][0] == "1"); CHECK(rows[0][2] == "FBWA"); CHECK(rows[0][3] == "1"); CHECK(rows[0][4] == "18.25");
+    CHECK(rows[0][5] == ""); // no groundspeed: an empty cell, not a zero
+    CHECK(rows[0][6] == "123.4"); CHECK(rows[0][8] == "-12.5"); CHECK(rows[0][11] == "54.8500000"); CHECK(rows[0][12] == "-1.8300000");
+    CHECK(rows[0][13] == "11.84"); CHECK(rows[0][15] == "76"); CHECK(rows[0][17] == "12"); CHECK(rows[0][20] == "1");
+    strcpy(d.modeText, "RTL"); logFor(d, true, LOG_FLIGHTS, 1000); CHECK(logRows().back()[2] == "RTL");
+
+    logFor(d, false, LOG_FLIGHTS, 30000); CHECK(flightLog.recording());              // a dropout stays in the flight
+    CHECK(logRows().back()[20] == "0"); CHECK(logRows().back()[4] == "");
+    logFor(d, true, LOG_FLIGHTS, 1000); CHECK(flightLog.flight() == 1);
+    d.armed = false; logFor(d, true, LOG_FLIGHTS, 4000); CHECK(flightLog.recording());
+    logFor(d, true, LOG_FLIGHTS, 2000); CHECK(!flightLog.recording());
+    d.armed = true; logFor(d, true, LOG_FLIGHTS, 1000); CHECK(flightLog.flight() == 2);
+    logFor(d, false, LOG_FLIGHTS, 61000); CHECK(!flightLog.recording());
+
+    // Power cycled: it carries on after what is there, with the next number.
+    size_t before = logRows().size();
+    fake_ms = 500; CHECK(flightLog.begin()); CHECK(flightLog.flight() == 2); CHECK(logRows().size() == before);
+    d.armedKnown = false; d.armed = false; d.airspeedMps = 0;                         // a bare GPS: moving means flying
+    logFor(d, true, LOG_FLIGHTS, 3000); CHECK(!flightLog.recording());
+    d.groundspeedOk = true; d.groundspeedMps = 8; logFor(d, true, LOG_FLIGHTS, 3000); CHECK(flightLog.flight() == 3);
+    CHECK(logRows().size() > before); CHECK(logRows().back()[3] == "");
+    d.groundspeedMps = 0; logFor(d, true, LOG_FLIGHTS, 20000); CHECK(flightLog.recording());
+    logFor(d, true, LOG_FLIGHTS, 11000); CHECK(!flightLog.recording());
+    logFor(d, true, LOG_ALWAYS, 2000); CHECK(flightLog.recording()); CHECK(flightLog.flight() == 4);
+
+    // A record cut short by the power going is skipped, and not written over.
+    before = logRows().size();
+    size_t last = 0; for (size_t i = 0; i < FlightLog::SECTOR; i++) if (fakeFlash().bytes[i] != 0xFF) last = i;
+    fakeFlash().bytes[last / FlightLog::RECORD * FlightLog::RECORD + 8] ^= 0x55;
+    CHECK(logRows().size() == before - 1);
+    flightLog.begin(); logFor(d, true, LOG_ALWAYS, 1000); CHECK(logRows().size() >= before);
+
+    // Full: the oldest goes, the numbering and the order survive.
+    logFor(d, true, LOG_ALWAYS, 40 * 60 * 1000);
+    rows = logRows();
+    CHECK(rows.size() > 31 * 100 && rows.size() <= 32 * 101);
+    CHECK(rows.front()[0] == "5" && rows.back()[0] == "5"); // numbers carried by the sector headers
+    bool ordered = true; for (size_t i = 1; i < rows.size(); i++) ordered &= atof(rows[i][1].c_str()) > atof(rows[i - 1][1].c_str());
+    CHECK(ordered);
+    double span = atof(rows.back()[1].c_str()) - atof(rows.front()[1].c_str());
+    CHECK(span > 25 * 60 && span < 28 * 60);
+    flightLog.begin(); CHECK(flightLog.flight() == 5); CHECK(logRows().size() == rows.size());
+
+    CHECK(flightLog.erase()); CHECK(logRows().empty()); CHECK(flightLog.flight() == 0);
+    fakeFlash().present = false; CHECK(!flightLog.begin()); logFor(d, true, LOG_ALWAYS, 1000); CHECK(!flightLog.recording());
+    CHECK(logCsv().substr(0, 7) == "flight,");
+    fakeFlash() = FakeFlash();
+}
+
 int main() {
     for (int i = 0; i < 40; i++) fake_pin[i] = 1;
-    protocolTests(); gpsRateTests(); rangeTests(); alertTests(); espnowTests(); lostTests(); otaTests(); streamTests(); hardeningTests();
+    protocolTests(); gpsRateTests(); rangeTests(); alertTests(); espnowTests(); lostTests(); otaTests(); streamTests(); hardeningTests(); logTests();
     nvs.clear(); strs.clear();
 
     // ===== A: telemetry parsing =====
@@ -737,7 +846,7 @@ int main() {
 #ifdef RELAY_WIFI
     CHECK(!espnow_air.empty()); { EspNowFilter f; f.begin("mavsphere-telemetry"); const uint8_t *p; uint8_t m[6] = {9}; CHECK(f.accept(m, espnow_air.back().data(), espnow_air.back().size(), 1, p) > 0); CHECK(espnow_air.back().size() <= 250); }
     try { captured_task(nullptr); } catch (StopTask&) {}
-    CHECK(routes.size() == 4); CHECK(mdns_name == "mavsphere");
+    CHECK(routes.size() == 5); CHECK(mdns_name == "mavsphere");
     req = Req(); not_found(); CHECK(req.code == 302); CHECK(req.location == "http://192.168.4.1/");      // captive portal
     req = Req(); routes["GET /"](); CHECK(req.code == 200 && req.out.find("<!doctype html>") == 0 && req.out.size() > 8000);
     req = Req(); routes["GET /api/state"](); CHECK(req.code == 200); { FILE*f=fopen("state_dev.json","w"); fwrite(req.out.data(),1,req.out.size(),f); fclose(f); }

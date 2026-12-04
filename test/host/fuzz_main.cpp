@@ -18,6 +18,7 @@
 #include "ota_image.h"
 #include "espnow_packet.h"
 #include "fw_id.h"
+#include "flight_log.h"
 
 uint32_t fake_ms = 1; int fake_pin[40]; int bl_duty = -1; int out_pin[40], out_edges[40]; int restarts = 0;
 std::map<std::string, double> nvs; std::map<std::string, std::string> strs;
@@ -177,6 +178,31 @@ static void checkSnapshot(const TelemetrySnapshot &d) {
 
 // ---- the targets ------------------------------------------------------------
 
+// The recorder fed by the parsers, and reading back a flash full of rubbish.
+static void fuzzLog(const TelemetrySnapshot &d, bool linkAlive) {
+    flightLog.update(d, linkAlive, (uint8_t)below(4), fake_ms);
+    if (below(5000)) return;
+    FakeFlash &f = fakeFlash();
+    for (uint32_t n = below(2000); n; n--) f.bytes[below(f.bytes.size())] = (uint8_t)rnd();
+    for (uint32_t n = below(40); n; n--) { // records that pass their checksum, with anything inside
+        uint8_t r[FlightLog::RECORD];
+        for (uint8_t &b : r) b = (uint8_t)rnd();
+        size_t sector = below(32), slot = below(102);
+        if (!slot) { memcpy(r, "MVFL", 4); r[4] = 1; } else r[0] = (uint8_t)(1 + below(3));
+        uint8_t crc = 0x5A;
+        for (size_t i = 0; i + 1 < sizeof(r); i++) {
+            crc ^= r[i];
+            for (int b = 0; b < 8; b++) crc = (crc & 0x80) ? (uint8_t)((crc << 1) ^ 0x07) : (uint8_t)(crc << 1);
+        }
+        r[sizeof(r) - 1] = crc;
+        memcpy(&f.bytes[sector * FlightLog::SECTOR + slot * FlightLog::RECORD], r, sizeof(r));
+    }
+    if (below(2)) flightLog.begin(); // as after a power cut
+    size_t out = 0;
+    flightLog.exportCsv([](void *c, const char *, size_t n) { *(size_t *)c += n; }, &out);
+    if (!below(10)) flightLog.erase();
+}
+
 static void fuzzTelemetry(TelemetryLink &link, const Settings &s) {
     Bytes v;
     for (uint32_t n = 1 + below(8); n; n--) {
@@ -194,6 +220,7 @@ static void fuzzTelemetry(TelemetryLink &link, const Settings &s) {
     fake_ms += below(20) ? below(400) : below(20000);
     const TelemetrySnapshot &d = link.data();
     checkSnapshot(d);
+    fuzzLog(d, link.isLinkAlive());
 
     AlertState a;
     alertsUpdate(a, d, link.isLinkAlive(), s);
@@ -208,7 +235,7 @@ static void fuzzTelemetry(TelemetryLink &link, const Settings &s) {
 
 static void fuzzSettings(Settings &s) {
     static const char *KEYS[] = {"su", "au", "os", "aa", "ba", "led", "scr", "bd", "ap", "pr", "sr", "ar", "mn", "bv",
-                                 "mh", "lq", "ga", "bz", "vb", "xp", "af", "pw", "pwoff", "rq", "zz"};
+                                 "mh", "lq", "ga", "bz", "vb", "xp", "af", "pw", "pwoff", "rq", "fl", "zz"};
     std::string value = below(2) ? nmeaField() : std::string();
     for (uint32_t n = below(90); n && value.size() < 100; n--) value += (char)(1 + below(255));
     settingsApply(s, KEYS[below(sizeof(KEYS) / sizeof(KEYS[0]))], value.c_str());
@@ -262,6 +289,7 @@ int main(int argc, char **argv) {
     Settings s;
     EspNowFilter filter;
     filter.begin("mavsphere-telemetry");
+    flightLog.begin();
     for (roundNo = 0; roundNo < rounds; roundNo++) {
         if (!below(2000)) { // start again, sometimes listening to one protocol only
             delete link;

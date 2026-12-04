@@ -14,7 +14,7 @@ Nothing here is promised. It is where the project could go.
 - MSP for Betaflight and iNav; S.Port cell voltages.
 - Uplink: send commands from the web page or a laptop back to the aircraft through the radio.
 - Other radios, including SiK-style and ExpressLRS MAVLink.
-- Flight log: record the stream on an SD card or in flash for replay.
+- Flight log extras: raw radio bytes, an SD card for longer recording, GPS date and time.
 
 **Display**
 - A map page with the aircraft and home (needs the screen real estate, or the phone page).

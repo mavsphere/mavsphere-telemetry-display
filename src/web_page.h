@@ -62,6 +62,8 @@ button.sec{background:#33404f}
 <label>Protocol<select id="pr"><option value="0">Auto</option><option value="1">MAVLink</option><option value="2">NMEA GPS</option><option value="3">CRSF/ELRS</option><option value="4">LTM</option><option value="5">FrSky S.Port</option></select></label>
 <label>Radio baud rate<select id="bd"><option value="5">2400</option><option value="0">9600</option><option value="1">19200</option><option value="2">38400</option><option value="3">57600</option><option value="4">115200</option><option value="6">420000</option></select></label>
 <label>Ask flight controller for streams<select id="rq"><option value="0">Off</option><option value="1">On (transmits)</option></select></label>
+<label>Flight log<select id="fl"><option value="0">Off</option><option value="1">Flights</option><option value="2">Always</option></select></label>
+<small><a href="/log.csv" download="flight-log.csv" style="color:inherit">Download flight log (CSV)</a></small><br>
 <label>Wi-Fi name<input id="ap" maxlength="32"></label>
 <label>New Wi-Fi password<input id="pw" type="password" maxlength="63" autocomplete="new-password" placeholder="unchanged"></label>
 <label>Remove password<select id="pwoff"><option value="0">No</option><option value="1">Yes</option></select></label>
@@ -182,13 +184,13 @@ function fillUnits(){const s=S,su=+$('su').value,au=+$('au').value;
  $('os').value=shown(s.os,SS[su]);$('aa').value=shown(s.aa,AS[au]);$('mn').value=shown(s.mn,AS[au]);
  $('sr').value=shown(s.sr,SS[su]);$('ar').value=shown(s.ar,AS[au]);}
 function fill(){const s=S;
- for(const k of ['su','au','ba','led','scr','bd','ap','pr','lq','ga','bz','vb','xp','af','mh','rq'])$(k).value=s[k];
+ for(const k of ['su','au','ba','led','scr','bd','ap','pr','lq','ga','bz','vb','xp','af','mh','rq','fl'])$(k).value=s[k];
  $('bv').value=s.bv>0?s.bv.toFixed(1):0;fillUnits();}
 async function post(url,body){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});return r.ok}
 $('apply').onclick=async()=>{
  const su=+$('su').value,au=+$('au').value,si=(id,k)=>{const v=+$(id).value;return v>0?(v/k).toFixed(3):v<0?-1:0};
  const p={su,au,os:si('os',SS[su]),aa:si('aa',AS[au]),mn:si('mn',AS[au]),sr:si('sr',SS[su]),ar:si('ar',AS[au])};
- for(const k of ['ba','led','scr','bd','ap','pr','lq','ga','bz','vb','xp','af','bv','mh','pw','pwoff','rq'])p[k]=$(k).value;
+ for(const k of ['ba','led','scr','bd','ap','pr','lq','ga','bz','vb','xp','af','bv','mh','pw','pwoff','rq','fl'])p[k]=$(k).value;
  if(p.pw&&p.pw.length<8){$('msg').textContent='Password too short';return}
  const ok=await post('/api/set',new URLSearchParams(p).toString());if(ok){$('pw').value='';$('pwoff').value=0}
  $('msg').textContent=ok?'Saved':'Failed';setTimeout(()=>$('msg').textContent='',2000);};

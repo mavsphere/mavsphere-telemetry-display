@@ -16,8 +16,15 @@ instead (pymavlink is only needed for MAVLink). Add --serial COM5 (or
 a USB-serial adapter, instead of UDP (pip install pyserial; use --baud to match).
 S.Port is an inverted signal: over a serial port it needs an inverter (or an
 adapter set to invert TX). Over UDP it needs nothing.
+
+Replaying a flight log (downloaded from the unit's web page, or saved from the
+serial monitor after typing "log"), as MAVLink:
+
+  python3 tools/telemetry_sim.py --replay flight-log.csv --list
+  python3 tools/telemetry_sim.py --replay flight-log.csv --target 192.168.4.1            # the latest flight
+  python3 tools/telemetry_sim.py --replay flight-log.csv --flight 3 --speed 4 --serial COM5
 """
-import argparse, math, socket, struct, time
+import argparse, csv, math, socket, struct, sys, time
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--target", default="255.255.255.255", help="UDP destination (broadcast or device IP)")
@@ -29,11 +36,54 @@ ap.add_argument("--protocol", choices=("mavlink", "nmea", "crsf", "ltm", "sport"
 ap.add_argument("--nmea", dest="protocol", action="store_const", const="nmea", help="same as --protocol nmea")
 ap.add_argument("--serial", help="write to this serial port instead of UDP")
 ap.add_argument("--baud", type=int, default=57600)
+ap.add_argument("--replay", metavar="CSV", help="replay a flight log instead of inventing a flight")
+ap.add_argument("--flight", type=int, help="which flight in the log (default: the last one)")
+ap.add_argument("--speed", type=float, default=1.0, help="replay speed, 2 = twice as fast")
+ap.add_argument("--list", action="store_true", help="list the flights in the log and stop")
 a = ap.parse_args()
 if a.rate is None:
     a.rate = 1.0 if a.protocol == "nmea" else 10.0
 if a.rate <= 0:
     ap.error("--rate must be more than 0")
+if a.speed <= 0:
+    ap.error("--speed must be more than 0")
+if a.replay and a.protocol != "mavlink":
+    ap.error("a log can only be replayed as MAVLink")
+
+def read_log(path):
+    """The rows of a flight log, grouped by flight, in file order. Anything
+    around the table (serial monitor chatter) is skipped."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        lines = f.read().splitlines()
+    start = next((i for i, l in enumerate(lines) if "flight,time_s," in l), None)
+    if start is None:
+        sys.exit(f"{path}: no flight log header found")
+    lines[start] = lines[start][lines[start].index("flight,time_s,"):]
+    columns = lines[start].split(",")
+    flights = {}
+    for row in csv.reader(lines[start + 1:]):
+        if len(row) != len(columns):
+            continue
+        r = dict(zip(columns, row))
+        try:
+            flights.setdefault(int(r["flight"]), []).append(r)
+        except ValueError:
+            continue
+    if not flights:
+        sys.exit(f"{path}: the log is empty")
+    return flights
+
+if a.replay:
+    flights = read_log(a.replay)
+    if a.list:
+        for n, rows in flights.items():
+            top = max((float(r["height_m"]) for r in rows if r["height_m"]), default=0)
+            print(f"flight {n}: {float(rows[-1]['time_s']) - float(rows[0]['time_s']):6.0f} s, "
+                  f"{len(rows)} samples, highest {top:.0f} m")
+        sys.exit(0)
+    chosen = a.flight if a.flight is not None else list(flights)[-1]
+    if chosen not in flights:
+        sys.exit(f"no flight {chosen} in the log; it has {', '.join(map(str, flights))}")
 
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
@@ -86,6 +136,66 @@ def sport(data_id, value, sensor=0x1B):
     for b in body + bytes([0xFF - total]):
         out += bytes([0x7D, b ^ 0x20]) if b in (0x7D, 0x7E) else bytes([b])
     emit(bytes(out))
+
+# ArduPlane mode numbers, to send back the names the log holds.
+PLANE_MODES = {name: n for n, name in {
+    0: "MANUAL", 1: "CIRCLE", 2: "STABILIZE", 3: "TRAINING", 4: "ACRO", 5: "FBWA", 6: "FBWB", 7: "CRUISE",
+    8: "AUTOTUNE", 10: "AUTO", 11: "RTL", 12: "LOITER", 13: "TAKEOFF", 14: "AVOID ADSB", 15: "GUIDED",
+    17: "QSTABILIZE", 18: "QHOVER", 19: "QLOITER", 20: "QLAND", 21: "QRTL", 22: "QAUTOTUNE", 23: "QACRO",
+    24: "THERMAL", 25: "LOITER ALT"}.items()}
+
+def replay(rows):
+    previous, last_hb = None, None
+    for r in rows:
+        num = lambda k, missing=float("nan"): float(r[k]) if r[k] else missing
+        t = num("time_s", 0)
+        if previous is not None:
+            time.sleep(min(max(t - previous, 0), 5) / a.speed)
+        previous = t
+        if r["link_ok"] != "1":
+            continue  # the link was lost here: stay silent, as it was
+        ms = int(t * 1000) & 0xFFFFFFFF
+        if last_hb is None or t - last_hb >= 0.9:
+            last_hb = t
+            mode = r["mode"]
+            number = PLANE_MODES.get(mode)
+            if number is None:  # "MODE 12", or another vehicle's mode name
+                number = int(mode[5:]) if mode.startswith("MODE ") and mode[5:].isdigit() else 0
+            send(mav.heartbeat_encode(mavlink2.MAV_TYPE_FIXED_WING, mavlink2.MAV_AUTOPILOT_ARDUPILOTMEGA,
+                                      mavlink2.MAV_MODE_FLAG_SAFETY_ARMED if r["armed"] == "1" else 0,
+                                      number, mavlink2.MAV_STATE_ACTIVE))
+            volts, amps = num("batt_v"), num("batt_a")
+            if r["batt_v"] or r["batt_a"] or r["batt_pct"]:
+                send(mav.sys_status_encode(0, 0, 0, 0, 65535 if math.isnan(volts) else int(volts * 1000),
+                                           -1 if math.isnan(amps) else min(int(amps * 100), 32767),
+                                           int(num("batt_pct", -1)), 0, 0, 0, 0, 0, 0))
+            if r["used_mah"]:
+                send(mav.battery_status_encode(0, 0, 0, 32767, [65535] * 10, -1, int(num("used_mah")), -1, -1))
+            if r["sats"] or r["fix"]:
+                send(mav.gps_raw_int_encode(ms * 1000, int(num("fix", 0)), 0, 0, 0, 65535, 65535, 65535, 65535,
+                                            int(num("sats", 255))))
+            if r["link_pct"]:
+                level = int(round(num("link_pct") * 254 / 100))
+                radio = mavlink2.MAVLink(None, srcSystem=51, srcComponent=68)
+                emit(radio.radio_status_encode(level, level, 100, 0, 0, 0, 0).pack(radio))
+        if r["roll_deg"]:
+            send(mav.attitude_encode(ms, math.radians(num("roll_deg")), math.radians(num("pitch_deg")),
+                                     math.radians(num("heading_deg", 0)), 0, 0, 0))
+        if r["airspeed_mps"] or r["groundspeed_mps"] or r["climb_mps"]:
+            # NaN is "no such sensor": the display ignores it.
+            send(mav.vfr_hud_encode(num("airspeed_mps"), num("groundspeed_mps"), int(num("heading_deg", 0)), 0,
+                                    num("height_m", 0), num("climb_mps")))
+        if r["height_m"]:
+            hdg = int(num("heading_deg") * 100) if r["heading_deg"] else 65535
+            send(mav.global_position_int_encode(ms, int(round(num("lat", 0) * 1e7)), int(round(num("lon", 0) * 1e7)),
+                                                int(num("height_m") * 1000), int(num("height_m") * 1000), 0, 0, 0, hdg))
+
+if a.replay:
+    rows = flights[chosen]
+    print(f"Replaying flight {chosen} ({len(rows)} samples) to {a.serial or f'{a.target}:{a.port}'} "
+          f"at {a.speed:g}x - Ctrl+C to stop")
+    replay(rows)
+    sys.exit(0)
 
 t0 = time.time(); last_hb = 0
 print(f"Sending {a.protocol} to {a.serial or f'{a.target}:{a.port}'} at {a.rate} Hz - Ctrl+C to stop")

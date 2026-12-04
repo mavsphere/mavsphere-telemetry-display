@@ -22,6 +22,7 @@
 #include "webui.h"
 #include "update_mode.h"
 #include "fw_id.h"
+#include "flight_log.h"
 
 #ifndef FW_VERSION
 #define FW_VERSION "1.5"
@@ -231,6 +232,35 @@ static void applyLive() {
 #endif
 }
 
+// "log" typed on the USB serial port prints the flight log as CSV.
+static void serialCommands() {
+    static char line[8];
+    static uint8_t len = 0;
+    while (Serial.available() > 0) {
+        int c = Serial.read();
+        if (c != '\r' && c != '\n') {
+            if (len < sizeof(line)) line[len++] = (char)c; // too long never matches
+            continue;
+        }
+        bool dump = len == 3 && !memcmp(line, "log", 3);
+        len = 0;
+        if (!dump) continue;
+        if (telemetry.isLinkAlive() && telemetry.data().armedKnown && telemetry.data().armed) {
+            Serial.println("[log] disarm first: printing stops the display for a while");
+            continue;
+        }
+#if ARDUINO_USB_CDC_ON_BOOT
+        Serial.setTxTimeoutMs(100); // wait for the computer, so no lines go missing
+#endif
+        Serial.println("[log] begin");
+        flightLog.exportCsv([](void *, const char *text, size_t n) { Serial.write((const uint8_t *)text, n); }, nullptr);
+        Serial.println("[log] end");
+#if ARDUINO_USB_CDC_ON_BOOT
+        Serial.setTxTimeoutMs(0);
+#endif
+    }
+}
+
 static void openConfig() {
     config.open(settings);
     lv_scr_load(configScreen);
@@ -309,6 +339,7 @@ void setup() {
     config.begin(configScreen, infoText);
 
     inputBegin();
+    flightLog.begin();
     telemetry.setProtocol(settings.protocol);
     telemetry.setAskStreams(settings.askStreams);
     telemetry.setLog([](const char *line) { Serial.println(line); });
@@ -348,6 +379,8 @@ void loop() {
   #endif
 #endif
 
+    serialCommands();
+
     InputEvent ev = inputPoll();
     if (ev.type != PressType::NONE) {
         autoShown = false; // the user has taken over
@@ -360,6 +393,12 @@ void loop() {
             }
             if (out.resetMax) telemetry.resetMax();
             if (out.exit) closeConfig();
+            if (out.eraseLog) {
+                if (telemetry.isLinkAlive() && telemetry.data().armedKnown && telemetry.data().armed)
+                    config.eraseResult(settings, "Disarm first");
+                else
+                    config.eraseResult(settings, flightLog.erase() ? "Erased" : "Failed");
+            }
             if (out.startUpdate) {
                 if (telemetry.isLinkAlive() && telemetry.data().armedKnown && telemetry.data().armed) {
                     config.refuseUpdate(settings, "Disarm first");
@@ -399,6 +438,7 @@ void loop() {
         bool link = telemetry.isLinkAlive();
         alertsUpdate(alerts, d, link, settings);
         lostTracker.update(d, link, now, prefs);
+        flightLog.update(d, link, settings.flightLog, now);
         if (!inConfig && settings.autoFind && lostTracker.autoShowDue(now) && current != FIND_PAGE && current != MAP_PAGE) {
             returnPage = current;
             autoShown = true;

@@ -47,6 +47,7 @@ struct Settings {
     uint8_t varioBeep = 0;     // 1 = climb and sink tones on the buzzer
     uint8_t extraPages = 1;    // vario, flight summary and battery pages
     uint8_t askStreams = 0;    // 1 = ask the flight controller for missing MAVLink messages (transmits)
+    uint8_t flightLog = 0;     // LOG_OFF / LOG_FLIGHTS / LOG_ALWAYS (flight_log.h)
     uint8_t autoFind = 1;      // bring up the find page when the link is lost in flight
 };
 

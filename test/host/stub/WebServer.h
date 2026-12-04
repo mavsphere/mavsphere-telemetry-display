@@ -3,6 +3,7 @@
 #include <map>
 #include <functional>
 #define HTTP_GET 1
+#define CONTENT_LENGTH_UNKNOWN ((size_t)-1)
 #define HTTP_POST 3
 typedef const char* PGM_P;
 struct Req{std::map<std::string,std::string> args; std::string out; int code=0; std::string type; std::string location;};
@@ -16,6 +17,7 @@ struct WebServer{WebServer(int){}
  void on(const char*u,int m,std::function<void()> f,std::function<void()> up){on(u,m,f);upload_handler=up;}
  HTTPUpload&upload(){return http_upload;}
  void onNotFound(std::function<void()> f){not_found=f;} void begin(){} void handleClient(){}
+ void setContentLength(size_t){} void sendContent(const char*b){req.out+=b;}
  void sendHeader(const char*k,const char*v){if(std::string(k)=="Location")req.location=v;}
  void sendHeader(const char*k,const String&v){sendHeader(k,v.c_str());}
  void send(int c,const char*t,const char*b){req.code=c;req.type=t;req.out=b;}

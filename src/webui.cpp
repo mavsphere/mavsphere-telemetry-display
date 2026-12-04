@@ -10,6 +10,7 @@
 #include <freertos/semphr.h>
 #include "state_json.h"
 #include "web_page.h"
+#include "flight_log.h"
 
 #ifndef WEB_HOSTNAME
 #define WEB_HOSTNAME "mavsphere" // http://mavsphere.local/
@@ -57,7 +58,7 @@ static void handleSet() {
     xSemaphoreTake(lock, portMAX_DELAY);
     Settings s = settingsPending ? pendingSettings : snapSettings;
     static const char *keys[] = {"su", "au", "os", "aa", "ba", "led", "scr", "bd", "ap", "pr",
-                                 "sr", "ar", "mn", "bv", "mh", "lq", "ga", "bz", "vb", "xp", "af", "pw", "pwoff", "rq"};
+                                 "sr", "ar", "mn", "bv", "mh", "lq", "ga", "bz", "vb", "xp", "af", "pw", "pwoff", "rq", "fl"};
     for (const char *k : keys) {
         if (server.hasArg(k)) settingsApply(s, k, server.arg(k).c_str());
     }
@@ -75,6 +76,32 @@ static void handleResetMax() {
     server.send(200, "text/plain", "ok");
 }
 
+// The flight log, sent a kilobyte or so at a time.
+struct LogChunk { char text[1200]; size_t n; };
+static void sendChunk(LogChunk &c) {
+    if (!c.n) return;
+    c.text[c.n] = 0;
+    server.sendContent(c.text);
+    c.n = 0;
+}
+static void handleLog() {
+    static LogChunk chunk;
+    chunk.n = 0;
+    server.sendHeader("Content-Disposition", "attachment; filename=\"flight-log.csv\"");
+    server.sendHeader("Cache-Control", "no-store");
+    server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+    server.send(200, "text/csv", "");
+    flightLog.exportCsv([](void *, const char *text, size_t n) {
+        if (chunk.n + n >= sizeof(chunk.text)) sendChunk(chunk);
+        if (n < sizeof(chunk.text)) {
+            memcpy(chunk.text + chunk.n, text, n);
+            chunk.n += n;
+        }
+    }, nullptr);
+    sendChunk(chunk);
+    server.sendContent(""); // the end
+}
+
 // Any other address, including the ones phones probe to look for a sign-in
 // page, goes to the dashboard.
 static void handleElsewhere() {
@@ -86,6 +113,7 @@ static void handleElsewhere() {
 static void webTask(void *) {
     server.on("/", HTTP_GET, handleRoot);
     server.on("/api/state", HTTP_GET, handleState);
+    server.on("/log.csv", HTTP_GET, handleLog);
     server.on("/api/set", HTTP_POST, handleSet);
     server.on("/api/resetmax", HTTP_POST, handleResetMax);
     server.onNotFound(handleElsewhere);

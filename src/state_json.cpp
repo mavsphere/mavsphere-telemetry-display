@@ -124,6 +124,7 @@ size_t buildStateJson(char *buf, size_t n, const TelemetrySnapshot &d, bool link
     o.i("af", s.autoFind);
     o.i("lk", s.webLock);
     o.i("rq", s.askStreams);
+    o.i("fl", s.flightLog);
     o.i("hp", s.apPass[0] != 0); // whether, never what
     o.raw("\"ap\":\"%s\"}", s.apName);
     return o.len;

@@ -1,6 +1,7 @@
 #include "config_ui.h"
 #include "display_config.h"
 #include "ranges.h"
+#include "flight_log.h"
 #include <esp_system.h>
 #include <math.h>
 #include <stdio.h>
@@ -9,7 +10,7 @@ enum ConfigItem : uint8_t {
     CI_SPEED, CI_ALT, CI_SPEEDRANGE, CI_ALTRANGE,
     CI_OVERSPEED, CI_ALTALERT, CI_MINHEIGHT, CI_BATT, CI_BATTV, CI_MAH, CI_SIGNAL, CI_GPSLOST,
     CI_LED, CI_BUZZER, CI_VARIOBEEP, CI_SCREEN, CI_PAGES, CI_AUTOFIND, CI_PROTOCOL, CI_BAUD, CI_STREAMS,
-    CI_RESETMAX, CI_INFO, CI_WIFIPASS, CI_WEBLOCK, CI_UPDATE, CI_BACK, CI_EXIT,
+    CI_RESETMAX, CI_INFO, CI_WIFIPASS, CI_WEBLOCK, CI_UPDATE, CI_LOG, CI_LOGERASE, CI_BACK, CI_EXIT,
     CI_G_DISPLAY, CI_G_ALERTS, CI_G_LIGHTS, CI_G_RADIO, CI_G_SYSTEM, CI_COUNT
 };
 
@@ -20,7 +21,7 @@ static const char *ITEM_NAMES[CI_COUNT] = {
     "LED strip", "Buzzer / vibration", "Vario tones", "Screen brightness", "Extra pages", "Auto find page", "Protocol", "Radio baud rate",
     "Ask for streams",
     "Reset max values", "Wi-Fi & system info",
-    "Wi-Fi password", "Web settings lock", "Firmware update", "Back", "Save & exit",
+    "Wi-Fi password", "Web settings lock", "Firmware update", "Flight log", "Erase flight log", "Back", "Save & exit",
     "Display", "Alerts", "Lights & sound", "Radio", "System",
 };
 
@@ -30,7 +31,7 @@ static const uint8_t DISPLAY_ITEMS[] = {CI_SPEED, CI_ALT, CI_SPEEDRANGE, CI_ALTR
 static const uint8_t ALERT_ITEMS[] = {CI_OVERSPEED, CI_ALTALERT, CI_MINHEIGHT, CI_BATT, CI_BATTV, CI_MAH, CI_SIGNAL, CI_GPSLOST, CI_BACK};
 static const uint8_t LIGHT_ITEMS[] = {CI_LED, CI_BUZZER, CI_VARIOBEEP, CI_BACK};
 static const uint8_t RADIO_ITEMS[] = {CI_PROTOCOL, CI_BAUD, CI_STREAMS, CI_BACK};
-static const uint8_t SYSTEM_ITEMS[] = {CI_INFO, CI_WIFIPASS, CI_WEBLOCK, CI_UPDATE, CI_BACK};
+static const uint8_t SYSTEM_ITEMS[] = {CI_INFO, CI_WIFIPASS, CI_WEBLOCK, CI_UPDATE, CI_LOG, CI_LOGERASE, CI_BACK};
 
 #define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -128,6 +129,8 @@ void ConfigUI::open(const Settings &s) {
     doneUntilMs_ = 0;
     confirmUpdate_ = false;
     refusal_ = nullptr;
+    confirmErase_ = false;
+    eraseText_ = nullptr;
     render(s);
 }
 
@@ -211,6 +214,11 @@ void ConfigUI::render(const Settings &s) {
         case CI_WEBLOCK:   snprintf(buf, sizeof(buf), s.webLock ? "Locked" : "Off"); break;
         case CI_UPDATE:    snprintf(buf, sizeof(buf), "%s", refusal_ ? refusal_ : confirmUpdate_ ? "Press again" : "Start"); break;
         case CI_STREAMS:   snprintf(buf, sizeof(buf), s.askStreams ? "On" : "Off"); break;
+        case CI_LOG: {
+            static const char *n[LOG_MODE_COUNT] = {"Off", "Flights", "Always"};
+            snprintf(buf, sizeof(buf), "%s", !flightLog.available() ? "No space" : n[s.flightLog % LOG_MODE_COUNT]); break;
+        }
+        case CI_LOGERASE:  snprintf(buf, sizeof(buf), "%s", eraseText_ ? eraseText_ : confirmErase_ ? "Press again" : "Start"); break;
         case CI_G_DISPLAY: case CI_G_ALERTS: case CI_G_LIGHTS: case CI_G_RADIO: case CI_G_SYSTEM:
                            snprintf(buf, sizeof(buf), INPUT_HAS_SECOND_BUTTON ? "A: open" : "Tap: open"); break;
         case CI_BACK:      snprintf(buf, sizeof(buf), INPUT_HAS_SECOND_BUTTON ? "Press A" : "Tap"); break;
@@ -229,6 +237,8 @@ void ConfigUI::goUp() {
     infoPage_ = 0;
     confirmUpdate_ = false;
     refusal_ = nullptr;
+    confirmErase_ = false;
+    eraseText_ = nullptr;
 }
 
 ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
@@ -262,6 +272,8 @@ ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
         item_ = m.items[pos_];
         confirmUpdate_ = false;
         refusal_ = nullptr;
+        confirmErase_ = false;
+        eraseText_ = nullptr;
         infoPage_ = 0;
     }
     if (dir != 0) {
@@ -344,6 +356,14 @@ ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
                 if (confirmUpdate_) out.startUpdate = true;
                 confirmUpdate_ = !confirmUpdate_;
                 break;
+            case CI_LOG:
+                s.flightLog = (uint8_t)((s.flightLog + LOG_MODE_COUNT + dir) % LOG_MODE_COUNT);
+                out.changed = true; break;
+            case CI_LOGERASE: // asks twice: there is no undo
+                eraseText_ = nullptr;
+                if (confirmErase_) out.eraseLog = true;
+                confirmErase_ = !confirmErase_;
+                break;
             case CI_STREAMS:  s.askStreams = !s.askStreams; out.changed = true; break;
             case CI_G_DISPLAY: case CI_G_ALERTS: case CI_G_LIGHTS: case CI_G_RADIO: case CI_G_SYSTEM:
                 topPos_ = pos_;
@@ -365,6 +385,12 @@ ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
 void ConfigUI::refuseUpdate(const Settings &s, const char *why) {
     refusal_ = why;
     confirmUpdate_ = false;
+    render(s);
+}
+
+void ConfigUI::eraseResult(const Settings &s, const char *text) {
+    eraseText_ = text;
+    confirmErase_ = false;
     render(s);
 }
 

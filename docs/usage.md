@@ -32,7 +32,7 @@ of each group, also returns.
 | **Alerts** | overspeed, altitude, min height, low battery, low voltage, used mAh, weak signal, GPS lost |
 | **Lights & sound** | LED strip, buzzer / vibration, vario tones |
 | **Radio** | protocol ([protocols.md](protocols.md)), radio baud rate, ask for streams (units wired to the radio) |
-| **System** | Wi-Fi and system info, Wi-Fi password and web settings lock (relay builds), firmware update |
+| **System** | Wi-Fi and system info, Wi-Fi password and web settings lock (relay builds), firmware update, flight log and erase ([flight-log.md](flight-log.md)) |
 
 **Reset max values** and **Save & exit** are at the top level. Settings are kept
 through power cycles. Relay builds can change most of the same settings from the
@@ -45,6 +45,7 @@ web page.
 - **Ask for streams:** see [below](#letting-the-display-ask-for-its-data). Off by default.
 - **Wi-Fi password:** change it to switch between an open network and a random 8-digit password, shown there. See [wifi-relay.md](wifi-relay.md).
 - **Web settings lock:** the web page still shows everything but can't change settings or reset maximums. Only the unit itself can lock or unlock.
+- **Flight log:** record to the unit's flash, off by default. See [flight-log.md](flight-log.md).
 - **Firmware update:** press twice to restart into update mode. See [updating.md](updating.md).
 
 Airspeed, ground speed and altitude each show their highest value since

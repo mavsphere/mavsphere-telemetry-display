@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "flight_log.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -95,6 +96,7 @@ void settingsClamp(Settings &s) {
     if (s.autoFind > 1) s.autoFind = 1;
     if (s.webLock > 1) s.webLock = 1;
     if (s.askStreams > 1) s.askStreams = 0; // transmitting needs a clear yes
+    if (s.flightLog >= LOG_MODE_COUNT) s.flightLog = LOG_OFF;
     s.apPass[AP_PASS_MAX] = 0;
     if (s.apPass[0] && !validApPass(s.apPass)) s.apPass[0] = 0;
 }
@@ -127,6 +129,7 @@ void settingsLoad(Preferences &p, Settings &s) {
     s.autoFind     = p.getUChar("af", s.autoFind);
     s.webLock      = p.getUChar("wl", s.webLock);
     s.askStreams   = p.getUChar("rq", s.askStreams);
+    s.flightLog    = p.getUChar("fl", s.flightLog);
     if (p.isKey("pw")) p.getString("pw", s.apPass, sizeof(s.apPass));
     settingsClamp(s);
 }
@@ -155,6 +158,7 @@ void settingsSave(Preferences &p, const Settings &s) {
     p.putUChar("af", s.autoFind);
     p.putUChar("wl", s.webLock);
     p.putUChar("rq", s.askStreams);
+    p.putUChar("fl", s.flightLog);
     p.putString("pw", s.apPass);
 }
 
@@ -189,6 +193,7 @@ bool settingsApply(Settings &s, const char *key, const char *value) {
         if (i == 1) s.apPass[0] = 0;
     }
     else if (!strcmp(key, "rq"))  s.askStreams = (uint8_t)(i < 0 || i > 255 ? 255 : i);
+    else if (!strcmp(key, "fl"))  s.flightLog = (uint8_t)(i < 0 || i > 255 ? 255 : i);
     else if (!strcmp(key, "af"))  s.autoFind = (uint8_t)(i < 0 || i > 255 ? 255 : i);
     else return false;
     settingsClamp(s);

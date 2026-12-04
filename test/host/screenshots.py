@@ -31,7 +31,7 @@ def sheet(files, out, cols, gap=16, bg=(24, 26, 30, 255)):
 rmap = {"horizon": "horizon", "airspeed": "asp_mph", "altitude": "alt_m", "overspeed-alert": "asp_over", "status": "status",
         "settings": "cfg_over", "vario": "vario", "summary": "summary", "battery": "battery", "auto-range": "asp_auto",
         "min-height-alert": "min_height", "find-home": "find_home", "find-lost": "find_lost", "map-lost": "map_lost",
-        "menu": "cfg_menu", "ask-streams": "cfg_streams", "update-mode": "update", "wifi-password": "cfg_password", "gps-groundspeed": "gps_groundspeed", "gps-status": "gps_status", "gps-horizon": "gps_horizon"}
+        "menu": "cfg_menu", "ask-streams": "cfg_streams", "update-mode": "update", "flight-log": "cfg_log", "wifi-password": "cfg_password", "gps-groundspeed": "gps_groundspeed", "gps-status": "gps_status", "gps-horizon": "gps_horizon"}
 for k, v in rmap.items(): round_png(R + v + ".ppm", f"{OUT}/round-{k}.png")
 tmap = dict(rmap); tmap["wifi-info"] = "cfg_info0"
 for k, v in tmap.items(): load(T + v + ".ppm").save(f"{OUT}/tdisplay-{k}.png")
@@ -54,7 +54,7 @@ def state(name, **kw):
     d = json.load(open(f"{HERE}/build/tdisplay_relay/{name}.json"))
     d.update(su=1, au=1, os=26.8, aa=300, ap="mavsphere-telemetry", bd=3, scr=3, led=3, ba=20, sr=0, ar=0, mn=0, bv=0, mh=0, pr=0,
              lq=0, ga=0, bz=1, vb=0, xp=1, af=1, r0=[80, 2, 10], r1=[80, 2, 10], r2=[1000, 50, 4], alert="", aMin=0, aGps=0, aSig=0, aOver=0,
-             aAlt=0, aBatt=0, lk=0, hp=0, rq=0); d.update(kw); return json.dumps(d)
+             aAlt=0, aBatt=0, lk=0, hp=0, rq=0, fl=0); d.update(kw); return json.dumps(d)
 states = {"web-flight": state("state_dev", asp=21.5, gs=24.2, alt=118, climb=1.8, masp=27.4, mgs=30.1, malt=142, roll=-14, pitch=4,
                              flt=312, trip=4180, far=640, mup=6.2, mdn=4.1, mah=940, minV=11.1, home=212, hbrg=143),
           "web-gps": state("state_gps", gs=21.3, alt=96, climb=0.9, mgs=26.0, malt=104, masp=None, flt=185, trip=2350, far=410, mup=4.0, mdn=3.2, home=180, hbrg=220)}

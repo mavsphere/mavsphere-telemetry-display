@@ -31,6 +31,7 @@ Part of the [MavSphere](https://github.com/mavsphere) project.
 - **Status page:** flight mode, armed state, battery, GPS fix and satellites, radio signal, climb rate, distance and bearing to home, flight time.
 - **Settings menu on the unit** (hold a button for 3 s), in groups: units, dial ranges, alerts, LED and screen brightness, protocol, radio baud rate, Wi-Fi info.
 - **Ask for streams (optional):** a unit wired to the radio can request the MAVLink data it needs, instead of you setting stream rates. Off by default, as it transmits.
+- **Flight log (optional):** about 27 minutes of flights recorded in the unit's own flash, downloaded as CSV and replayable in the simulator.
 - **Update over Wi-Fi:** screen builds take new firmware from a browser, from a page the unit serves itself.
 - **Optional protection:** a Wi-Fi password and a lock on the web page's settings. Both off by default.
 - **Wi-Fi relay:** one unit with the radio becomes an access point and re-broadcasts the telemetry. Other displays, Mission Planner or QGroundControl listen on UDP 14550; any number of displays can instead listen to its ESP-NOW broadcast.
@@ -132,6 +133,7 @@ streams** so the display requests them. Details in [docs/usage.md](docs/usage.md
 - [Raw GPS without a flight controller, and M10 setup](docs/gps-only.md)
 - [Protocols: MAVLink, NMEA, CRSF, LTM, S.Port](docs/protocols.md)
 - [Updating over Wi-Fi](docs/updating.md)
+- [Flight log and replay](docs/flight-log.md)
 - [Installing releases, and publishing them](docs/releases.md)
 - [Ideas and roadmap](docs/ideas.md)
 - [Development: code layout, simulator, host tests](docs/development.md)
@@ -145,7 +147,7 @@ menu has since been regrouped.
 
 **Not yet tried on hardware:** CRSF, LTM and S.Port, ESP-NOW, the captive portal
 and `mavsphere.local`, the new alerts, buzzer and pages, auto-ranging, the find
-and map pages, the Wi-Fi password and settings lock, the grouped menu, asking for streams, and the M10 setup script. If you hit something on real hardware, please open an issue.
+and map pages, the Wi-Fi password and settings lock, the grouped menu, asking for streams, the flight log, and the M10 setup script. If you hit something on real hardware, please open an issue.
 
 ## Contributing
 

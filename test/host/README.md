@@ -8,6 +8,7 @@ framebuffer, so the screens can be checked pixel for pixel.
 ```sh
 test/host/run.sh                    # all five variants
 test/host/run.sh tdisplay_relay     # just one
+test/host/fuzz.sh                   # fuzz the parsers (see docs/development.md)
 ```
 
 First run clones LVGL 8.3.11 and the MAVLink C library into `.deps/` and
@@ -17,7 +18,7 @@ What it covers: MAVLink, NMEA (at 1, 5 and 10 Hz), CRSF, LTM and S.Port
 parsing, protocol detection, dial ranges, ESP-NOW packets, the lost-aircraft tracker, home distance and flight time,
 settings and saving, alert hysteresis, the settings menu driven with simulated
 button presses, LED strip output, screen brightness, the web routes and
-JSON, the Wi-Fi password and settings lock, stream requests, update mode and which files it accepts, and GPS-only operation. It also saves screen captures (`.ppm`) and the
+JSON, the Wi-Fi password and settings lock, stream requests, update mode and which files it accepts, the flight log, and GPS-only operation. It also saves screen captures (`.ppm`) and the
 state JSON into `build/<variant>/`.
 
 Each variant also gets a `g++ -std=gnu++11 -fsyntax-only` pass, since the ESP32
