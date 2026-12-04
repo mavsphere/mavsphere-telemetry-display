@@ -180,7 +180,7 @@ static void infoText(uint8_t page, char *buf, size_t n) {
 #if defined(RELAY_WIFI)
         char net[64];
         if (!settings.apPass[0])                 snprintf(net, sizeof(net), "Open Wi-Fi + ESP-NOW\n%s", settings.apName);
-        else if (strlen(settings.apPass) <= 16)  snprintf(net, sizeof(net), "%.24s\nPassword %s", settings.apName, settings.apPass);
+        else if (strlen(settings.apPass) <= 16)  snprintf(net, sizeof(net), "%.24s\nPassword %.16s", settings.apName, settings.apPass);
         else                                     snprintf(net, sizeof(net), "%.24s\nPassword set", settings.apName);
         snprintf(buf, n, "%s\nmavsphere.local\nor %s (%d joined)", net,
                  WiFi.softAPIP().toString().c_str(), (int)WiFi.softAPgetStationNum());
