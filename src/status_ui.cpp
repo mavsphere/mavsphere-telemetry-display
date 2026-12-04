@@ -92,7 +92,7 @@ void StatusUI::update(const TelemetrySnapshot &d, bool linkAlive, const Settings
 
     // Climb rate, in the altitude unit (m/s or ft/min)
     if (d.climbOk) {
-        n += snprintf(text + n, sizeof(text) - n, "CLIMB %+.1f %s\n",
+        n += snprintf(text + n, sizeof(text) - n, "CLIMB %+.*f %s\n", s.altUnit == ALT_FT ? 0 : 1, // whole ft/min
                       d.climbMps * climbScale(s.altUnit), climbUnitName(s.altUnit));
     } else {
         n += snprintf(text + n, sizeof(text) - n, "CLIMB --\n");

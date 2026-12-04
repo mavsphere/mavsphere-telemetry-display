@@ -655,9 +655,37 @@ static void logTests() {
     fakeFlash() = FakeFlash();
 }
 
+// Seen in a bench video: no GPS, disarmed, yet a position, a map and records.
+static void benchTests() {
+    { TelemetryStore st; fake_ms = 5000;
+      st.position(PRI_MAVLINK, 700, -4900);                       // before any fix report
+      st.gps(PRI_MAVLINK, 0, 0, NAN);
+      CHECK(!st.data(2000).havePos);                              // taken back
+      fake_ms = 5500; st.position(PRI_MAVLINK, 600, -5200); CHECK(!st.data(2000).havePos && !st.data(2000).homeSet);
+      st.gps(PRI_MAVLINK, 3, 12, 0.8f); st.position(PRI_MAVLINK, 548500000, -18300000);
+      CHECK(st.data(2000).havePos && st.data(2000).posOk);
+      fake_ms = 9000; st.gps(PRI_MAVLINK, 1, 0, NAN); st.position(PRI_MAVLINK, 600, -5200);
+      CHECK(st.data(2000).havePos && st.data(2000).latE7 == 548500000); // a lost fix keeps the last good one
+      CHECK(!st.data(2000).posOk); }
+    { TelemetryStore st; fake_ms = 5000;
+      st.airspeed(PRI_MAVLINK, 13); st.climb(PRI_MAVLINK, -57);   // before the first heartbeat
+      st.armed(false);
+      CHECK(isnan(st.data(2000).maxAirspeedMps) && isnan(st.data(2000).maxSinkMps));
+      st.airspeed(PRI_MAVLINK, 12); st.groundspeed(PRI_MAVLINK, 13); st.altitudeRel(PRI_MAVLINK, 3);
+      CHECK(st.data(2000).airspeedMps == 12);                     // shown, not recorded
+      CHECK(isnan(st.data(2000).maxAirspeedMps) && isnan(st.data(2000).maxGroundspeedMps) && isnan(st.data(2000).maxAltRelM));
+      st.armed(true); st.airspeed(PRI_MAVLINK, 20); st.climb(PRI_MAVLINK, -3);
+      st.armed(false); st.airspeed(PRI_MAVLINK, 40); st.climb(PRI_MAVLINK, -50);
+      CHECK(st.data(2000).maxAirspeedMps == 20 && st.data(2000).maxSinkMps == 3); } // kept after landing
+    { TelemetryStore st; fake_ms = 5000; st.groundspeed(PRI_NMEA, 9);       // a bare GPS can't say
+      CHECK(st.data(2000).maxGroundspeedMps == 9); }
+    { TelemetryStore st; fake_ms = 5000; st.airspeed(PRI_MAVLINK, 25); st.armed(true); // switched on mid-flight
+      CHECK(st.data(2000).maxAirspeedMps == 25); }
+}
+
 int main() {
     for (int i = 0; i < 40; i++) fake_pin[i] = 1;
-    protocolTests(); gpsRateTests(); rangeTests(); alertTests(); espnowTests(); lostTests(); otaTests(); streamTests(); hardeningTests(); logTests();
+    protocolTests(); gpsRateTests(); rangeTests(); alertTests(); espnowTests(); lostTests(); otaTests(); streamTests(); hardeningTests(); benchTests(); logTests();
     nvs.clear(); strs.clear();
 
     // ===== A: telemetry parsing =====

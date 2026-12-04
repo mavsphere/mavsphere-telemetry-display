@@ -49,6 +49,8 @@ private:
     bool fresh(const Stamp &t, uint32_t staleAfterMs) const;
     bool claim(Stamp &t, uint8_t pri);
 
+    void track(float &maxValue, float v);
+    void clearRecords();
     void setHome();
     void updateHomeVector();
     void deriveClimb(double mslM);
@@ -58,6 +60,7 @@ private:
     Stamp att_, asp_, gsp_, clb_, alt_, pos_, gps_, batt_, link_, hb_, alive_;
     uint8_t aliveSrc_ = SRC_NONE;
 
+    bool hadFix_ = false;
     bool baselineSet_ = false;
     double baselineM_ = 0;   // altitude above sea level that counts as zero
     double absAltM_ = 0;

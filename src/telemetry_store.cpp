@@ -66,8 +66,19 @@ void TelemetryStore::heading(float deg) {
     s_.hdgDeg = deg < 0 ? deg + 360.0f : deg;
 }
 
-static void track(float &maxValue, float v) {
+// Maximums and totals describe flying, not the bench: while disarmed, a pitot
+// tube blown into or an estimator drifting without GPS must not leave a record.
+// Sources that can't say whether they are armed record all the time.
+void TelemetryStore::track(float &maxValue, float v) {
+    if (s_.armedKnown && !s_.armed) return;
     if (isnan(maxValue) || v > maxValue) maxValue = v;
+}
+
+void TelemetryStore::clearRecords() {
+    s_.maxAirspeedMps = s_.maxGroundspeedMps = s_.maxAltRelM = NAN;
+    s_.maxHomeDistM = s_.maxClimbMps = s_.maxSinkMps = NAN;
+    s_.tripM = 0;
+    tripPrimed_ = false;
 }
 
 void TelemetryStore::airspeed(uint8_t pri, float mps) {
@@ -151,6 +162,9 @@ void TelemetryStore::updateHomeVector() {
 void TelemetryStore::position(uint8_t pri, int32_t latE7, int32_t lonE7) {
     if (latE7 == 0 && lonE7 == 0) return; // "no position" in every protocol here
     if (!onEarth(latE7, lonE7)) return;
+    // Without a fix a flight controller still sends a position: its estimate,
+    // usually next to 0, 0. Don't show it, map it or save it.
+    if (s_.haveGps && s_.gpsFix < 2 && fresh(gps_, 5000)) return;
     if (!claim(pos_, pri)) return;
     s_.latE7 = latE7;
     s_.lonE7 = lonE7;
@@ -158,7 +172,7 @@ void TelemetryStore::position(uint8_t pri, int32_t latE7, int32_t lonE7) {
     if (!s_.homeSet) setHome(); // provisional, until it arms
     updateHomeVector();
 
-    if (s_.gpsFix < 3) return;
+    if (s_.gpsFix < 3 || (s_.armedKnown && !s_.armed)) return;
     if (!tripPrimed_) {
         tripPrimed_ = true;
         tripLatE7_ = latE7;
@@ -181,6 +195,12 @@ void TelemetryStore::gps(uint8_t pri, uint8_t fix, uint8_t sats, float hdop) {
     s_.gpsFix = fix;
     s_.sats = sats;
     s_.hdop = between(hdop, 0, 1000);
+    if (fix >= 2) {
+        hadFix_ = true;
+    } else if (!hadFix_) { // a position that arrived before we knew there was no fix
+        s_.havePos = false;
+        s_.homeDistM = s_.homeBearingDeg = NAN;
+    }
 }
 
 void TelemetryStore::home(int32_t latE7, int32_t lonE7) {
@@ -236,12 +256,15 @@ void TelemetryStore::mode(const char *text) {
 
 void TelemetryStore::armed(bool isArmed) {
     uint32_t now = millis();
+    // Anything recorded before we heard it was disarmed was recorded on the ground.
+    if (!s_.armedKnown && !isArmed) clearRecords();
     s_.armedKnown = true;
     tickFlightTime(now);
     if (isArmed && !s_.armed) {
         flightMs_ = 0;
         s_.flightTimeS = 0;
         s_.tripM = 0;
+        tripPrimed_ = false;
         // Height from a GPS or barometer is measured from where it armed.
         if (fresh(abs_, 3000)) {
             baselineM_ = absAltM_;
@@ -272,11 +295,8 @@ void TelemetryStore::tickFlightTime(uint32_t now) {
 }
 
 void TelemetryStore::resetMax() {
-    s_.maxAirspeedMps = s_.maxGroundspeedMps = s_.maxAltRelM = NAN;
-    s_.maxHomeDistM = s_.maxClimbMps = s_.maxSinkMps = NAN;
+    clearRecords();
     s_.battMinV = NAN;
-    s_.tripM = 0;
-    tripPrimed_ = false;
     if (!s_.armed) { flightMs_ = 0; s_.flightTimeS = 0; }
     // A bare GPS has no arm point: "reset" is when you say you're on the ground.
     if (fresh(abs_, 3000) && alt_.pri == abs_.pri && !s_.armed) {

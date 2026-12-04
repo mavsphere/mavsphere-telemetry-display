@@ -49,9 +49,14 @@ web page.
 - **Firmware update:** press twice to restart into update mode. See [updating.md](updating.md).
 
 Airspeed, ground speed and altitude each show their highest value since
-power-up (or the last reset) as `MAX` text and an amber mark on the dial. A
-glitch, or blowing into the pitot tube, will record a false maximum, so reset
-after pre-flight checks.
+power-up (or the last reset) as `MAX` text and an amber mark on the dial. These
+and the flight summary's records are only taken while armed, so bench testing
+leaves nothing behind. A bare GPS or S.Port can't say whether it is armed and
+records all the time: reset there before flying.
+
+Without a GPS fix no position, home or map is shown, even if the flight
+controller sends its own estimate. Once there has been a fix, losing it keeps
+the last good position.
 
 ## Dial ranges
 
