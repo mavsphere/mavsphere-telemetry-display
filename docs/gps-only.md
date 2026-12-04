@@ -18,6 +18,10 @@ quality, because a GPS module doesn't know them.
 
 ## Setup
 
+![M10 GPS module wired to an 868 MHz LoRa radio](images/setup-air-gps.jpg)
+
+*Illustrations only: markings, connectors and wire colours differ from real parts. Wire from the pin tables, not from these pictures.*
+
 1. Wire the GPS module's TX to the air radio's serial RX (and share power and ground).
 2. Make the module's baud rate match the air radio's serial port. An LR868-F defaults to 57600; an M10 usually starts at 9600 or 38400. Configure the module as below.
 3. Check **Radio baud rate** on the display (menu or web page) matches the ground radio's serial speed (default 57600).

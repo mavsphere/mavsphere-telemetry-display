@@ -12,6 +12,14 @@ Part of the [MavSphere](https://github.com/mavsphere) project.
 
 ![Round display: horizon, airspeed, altitude and status](docs/images/round-overview.png)
 
+## The hardware
+
+| Ground: radio and round display | Air, without a flight controller: M10 GPS and radio |
+|:--:|:--:|
+| <img src="docs/images/setup-ground.jpg" width="300" alt="Telemetry radio wired to the round display showing airspeed"> | <img src="docs/images/setup-air-gps.jpg" width="440" alt="M10 GPS module wired to an 868 MHz LoRa radio"> |
+
+*Illustrations only: markings, connectors and wire colours differ from real parts. Wire from the pin tables, not from these pictures.* Wiring is in [docs/hardware.md](docs/hardware.md) and [docs/gps-only.md](docs/gps-only.md).
+
 ## What it does
 
 - **Instruments:** artificial horizon, airspeed, ground speed, altitude (height above the arm point) and a status page. Each dial remembers its maximum.

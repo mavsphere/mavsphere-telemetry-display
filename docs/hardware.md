@@ -1,5 +1,9 @@
 # Hardware and wiring
 
+<img src="images/setup-ground.jpg" width="320" alt="Telemetry radio wired to the round display">
+
+*Illustrations only: markings, connectors and wire colours differ from real parts. Wire from the pin tables, not from these pictures.*
+
 ## Boards
 
 | Board | Radio pins | Notes |
