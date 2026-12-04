@@ -30,11 +30,15 @@ boards with the same name can differ. Check the exact model before ordering.
 | Rectangular display | LilyGo / TTGO T-Display, the original ESP32. **Not** the S3 | [AliExpress](https://www.aliexpress.com/item/1005006087124634.html) | Bought from this listing |
 | Round display | ESP32-2424S012 (ESP32-C3, 1.28" 240x240), case optional | [AliExpress](https://www.aliexpress.com/item/1005008268789940.html) | Bought from this listing |
 | Radio pair | MicoAir LR868-F for the UK (the page also sells other versions) | [AliExpress](https://www.aliexpress.com/item/1005006776092504.html) | Bought from this listing |
+| LED strip, optional, T-Display builds | 8-LED WS2812B bar, 5 V | [AliExpress](https://www.aliexpress.com/item/1005006344542138.html) | **LED alerts not yet confirmed on hardware** |
 | GPS, only for [use without a flight controller](gps-only.md) | Foxeer M10Q, for example the 180 size | [AliExpress](https://www.aliexpress.com/item/1005010145138418.html) | **Not tried with this project** |
 
 - **Radio rules:** the LR868-F is sold as a 500 mW radio. Check what power,
   frequencies and duty cycle are allowed where you fly, and set it up to suit,
   before using it.
+- **LED strip:** data on GPIO27, with a common ground; see
+  [LED strip](#led-strip) for power. A 5 V strip driven by a 3.3 V data line
+  often works but isn't guaranteed.
 - **Foxeer GPS:** retailers list it as starting at 115200 baud and 10 Hz, so it
   needs [setting up](gps-only.md#setting-up-an-m10) first. Whether it can save
   those settings permanently has not been checked; the setup script reports it.
