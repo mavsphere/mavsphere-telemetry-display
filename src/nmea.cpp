@@ -2,9 +2,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+// The number in a field, NAN if it is empty or not something a GPS could mean
+// ("inf", "1e999"): the checksum proves the bytes arrived, not that they make sense.
+static double number(const char *s) {
+    if (!*s) return NAN;
+    double v = atof(s);
+    return fabs(v) <= 1e7 ? v : NAN; // false for NaN too
+}
+
 double nmeaCoordinate(const char *value, char hemisphere) {
     if (!value || !*value) return 0;
-    double v = atof(value);
+    double v = number(value);
+    if (!(v >= 0 && v <= 18000)) return NAN;
     int deg = (int)(v / 100.0);
     double d = deg + (v - deg * 100.0) / 60.0;
     return (hemisphere == 'S' || hemisphere == 'W') ? -d : d;
@@ -40,6 +49,20 @@ NmeaEvent NmeaParser::feed(uint8_t c) {
     return NmeaEvent::NONE;
 }
 
+void NmeaParser::setPosition(const char *lat, const char *ns, const char *lon, const char *ew) {
+    double a = nmeaCoordinate(lat, *ns), o = nmeaCoordinate(lon, *ew);
+    data_.haveLatLon = fabs(a) <= 90 && fabs(o) <= 180;
+    if (data_.haveLatLon) {
+        data_.lat = a;
+        data_.lon = o;
+    }
+}
+
+void NmeaParser::setSpeed(double knots) {
+    data_.haveSpeed = !isnan(knots);
+    if (data_.haveSpeed) data_.speedMps = (float)(knots * 0.514444);
+}
+
 NmeaEvent NmeaParser::parseLine() {
     // Checksum: XOR of everything between '$' and '*', as two hex digits.
     char *star = strchr(line_, '*');
@@ -66,14 +89,10 @@ NmeaEvent NmeaParser::parseLine() {
     if (!strcmp(type, "GGA")) {
         data_.quality = (uint8_t)atoi(field(6));
         data_.sats = (uint8_t)atoi(field(7));
-        data_.hdop = *field(8) ? (float)atof(field(8)) : NAN;
+        data_.hdop = (float)number(field(8));
         if (data_.quality > 0) {
-            if (*field(2) && *field(4)) {
-                data_.lat = nmeaCoordinate(field(2), *field(3));
-                data_.lon = nmeaCoordinate(field(4), *field(5));
-                data_.haveLatLon = true;
-            }
-            data_.altMslM = *field(9) ? atof(field(9)) : NAN;
+            if (*field(2) && *field(4)) setPosition(field(2), field(3), field(4), field(5));
+            data_.altMslM = number(field(9));
         } else {
             data_.haveLatLon = false;
             data_.altMslM = NAN;
@@ -82,20 +101,14 @@ NmeaEvent NmeaParser::parseLine() {
     }
     if (!strcmp(type, "RMC")) {
         bool valid = *field(2) == 'A';
-        data_.haveSpeed = valid && *field(7);
-        if (data_.haveSpeed) data_.speedMps = (float)(atof(field(7)) * 0.514444); // knots
-        data_.courseDeg = (valid && *field(8)) ? (float)atof(field(8)) : NAN;
-        if (valid && *field(3) && *field(5)) {
-            data_.lat = nmeaCoordinate(field(3), *field(4));
-            data_.lon = nmeaCoordinate(field(5), *field(6));
-            data_.haveLatLon = true;
-        }
+        setSpeed(valid ? number(field(7)) : NAN);
+        data_.courseDeg = valid ? (float)number(field(8)) : NAN;
+        if (valid && *field(3) && *field(5)) setPosition(field(3), field(4), field(5), field(6));
         return NmeaEvent::RMC;
     }
     if (!strcmp(type, "VTG")) {
         bool valid = *field(9) != 'N'; // mode indicator: N = data not valid
-        data_.haveSpeed = valid && *field(5);
-        if (data_.haveSpeed) data_.speedMps = (float)(atof(field(5)) * 0.514444); // knots
+        setSpeed(valid ? number(field(5)) : NAN);
         return NmeaEvent::VTG;
     }
     return NmeaEvent::OTHER; // checksummed but not one we read: still proves the module is talking

@@ -25,10 +25,10 @@ fi
 
 cxx11_check() { # flags...  the ESP32 core builds with -std=gnu++11
   for f in $(ls "$ROOT"/src/*.cpp | grep -v gateway_main); do
-    g++ -std=gnu++11 -fsyntax-only -Wall -Wno-unused-function -Werror=return-type -DLV_CONF_INCLUDE_SIMPLE \
+    g++ -std=gnu++11 -fsyntax-only -Wall -Wextra -Wno-unused-parameter -Werror -DLV_CONF_INCLUDE_SIMPLE \
         -I"$HERE/stub" -I"$ROOT/include" -I"$ROOT/src" -isystem "$DEPS/lvgl" -isystem "$DEPS/mavlink" "$@" "$f"
   done
-  g++ -std=gnu++11 -fsyntax-only -Wall -I"$HERE/stub" -I"$ROOT/include" -I"$ROOT/src" "$ROOT/src/gateway_main.cpp"
+  g++ -std=gnu++11 -fsyntax-only -Wall -Wextra -Wno-unused-parameter -Werror -I"$HERE/stub" -I"$ROOT/include" -I"$ROOT/src" "$ROOT/src/gateway_main.cpp"
 }
 
 build_run() { # name, flags...
@@ -39,7 +39,11 @@ build_run() { # name, flags...
   g++ -std=gnu++17 -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -I"$HERE/stub" -I"$ROOT/include" -I"$ROOT/src" \
       -I"$DEPS/lvgl" -I"$DEPS/mavlink" -w "$@" "$HERE/test_main.cpp" \
       $(ls "$ROOT"/src/*.cpp | grep -v gateway_main) "$BUILD"/lvobj/*.o -o "$out/test"
-  (cd "$out" && ./test | tail -n 40)
+  # Not piped straight to tail: that would hide a failing test's exit status.
+  status=0
+  (cd "$out" && ./test > output.txt 2>&1) || status=$?
+  tail -n 40 "$out/output.txt"
+  [ $status -eq 0 ] || { grep FAIL "$out/output.txt" || true; echo "$name: tests FAILED ($status)"; exit 1; }
 }
 
 ALL="tdisplay_relay round_relay tdisplay_wifi tdisplay_espnow plain"

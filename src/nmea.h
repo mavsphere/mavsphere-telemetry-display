@@ -31,6 +31,8 @@ public:
 
 private:
     NmeaEvent parseLine();
+    void setPosition(const char *lat, const char *ns, const char *lon, const char *ew);
+    void setSpeed(double knots);
 
     char line_[100];
     uint8_t len_ = 0;

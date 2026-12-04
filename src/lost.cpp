@@ -1,6 +1,7 @@
 #include "lost.h"
 #include <math.h>
 #include <string.h>
+#include "geo.h"
 
 static constexpr float FLYING_DIST_M = 50;       // this far from home counts as flying
 static constexpr float FLYING_HEIGHT_M = 15;     // or this high
@@ -21,8 +22,8 @@ static const char *STORE_KEY = "lost";
 
 void geoVector(int32_t lat1E7, int32_t lon1E7, int32_t lat2E7, int32_t lon2E7, float &distM, float &bearingDeg) {
     const double rad = 3.14159265358979323846 / 180.0;
-    double dN = (lat2E7 - lat1E7) * 1e-7 * rad;
-    double dE = (lon2E7 - lon1E7) * 1e-7 * rad * cos(lat1E7 * 1e-7 * rad);
+    double dN = ((double)lat2E7 - lat1E7) * 1e-7 * rad;
+    double dE = lonStepE7(lon1E7, lon2E7) * 1e-7 * rad * cos(lat1E7 * 1e-7 * rad);
     distM = (float)(6371000.0 * sqrt(dN * dN + dE * dE));
     double b = atan2(dE, dN) / rad;
     if (b < 0) b += 360.0;

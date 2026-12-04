@@ -9,3 +9,5 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get install -y g++ gcc git
       - run: test/host/run.sh
+      - name: fuzz the parsers (AddressSanitizer + UndefinedBehaviorSanitizer)
+        run: test/host/fuzz.sh 200000 1 2 3

@@ -22,8 +22,8 @@ public:
     void climb(uint8_t pri, float mps);
     void altitudeRel(uint8_t pri, float relM);   // already relative to the start
     void altitudeAbs(uint8_t pri, double mslM);  // zeroed at the first reading / arming
-    void altitudeMsl(float mslM) { s_.altMslM = mslM; }
-    void heading(float deg) { s_.hdgDeg = deg; }
+    void altitudeMsl(float mslM);
+    void heading(float deg);                     // any finite angle; kept as 0..360
     void position(uint8_t pri, int32_t latE7, int32_t lonE7);
     void gps(uint8_t pri, uint8_t fix, uint8_t sats, float hdop);
     void home(int32_t latE7, int32_t lonE7);     // home reported by the vehicle

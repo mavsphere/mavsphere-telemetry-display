@@ -1,9 +1,20 @@
 #include "telemetry_store.h"
 #include <math.h>
 #include <string.h>
+#include "geo.h"
 
 static const double TO_RAD = 3.14159265358979 / 180.0;
 static const double EARTH_M = 6371000.0;
+
+// Checksums prove bytes arrived intact, not that they make sense: a confused
+// sensor (or anyone transmitting) can send NaN or 1e38. Nothing outside these
+// bounds is believed, so screens, alerts and the log only ever see real numbers.
+static constexpr float MAX_ANGLE_DEG = 360, MAX_SPEED_MPS = 1000, MAX_ALT_M = 100000;
+static bool within(double v, double limit) { return fabs(v) <= limit; } // false for NaN
+static float between(float v, float lo, float hi) { return v >= lo && v <= hi ? v : NAN; }
+static bool onEarth(int32_t latE7, int32_t lonE7) {
+    return latE7 >= -900000000 && latE7 <= 900000000 && lonE7 >= -1800000000 && lonE7 <= 1800000000;
+}
 
 // A GPS at 1 Hz, or a slow sensor bus, can be 1.x s between values.
 static uint32_t windowFor(uint8_t pri, uint32_t staleAfterMs) {
@@ -39,9 +50,20 @@ bool TelemetryStore::isLinkAlive(uint32_t staleAfterMs) const {
 }
 
 void TelemetryStore::attitude(uint8_t pri, float rollDeg, float pitchDeg) {
+    if (!within(rollDeg, MAX_ANGLE_DEG) || !within(pitchDeg, MAX_ANGLE_DEG)) return;
     if (!claim(att_, pri)) return;
     s_.rollDeg = rollDeg;
     s_.pitchDeg = pitchDeg;
+}
+
+void TelemetryStore::altitudeMsl(float mslM) {
+    if (within(mslM, MAX_ALT_M)) s_.altMslM = mslM;
+}
+
+void TelemetryStore::heading(float deg) {
+    if (!within(deg, 100000)) return;
+    deg = fmodf(deg, 360.0f);
+    s_.hdgDeg = deg < 0 ? deg + 360.0f : deg;
 }
 
 static void track(float &maxValue, float v) {
@@ -49,33 +71,33 @@ static void track(float &maxValue, float v) {
 }
 
 void TelemetryStore::airspeed(uint8_t pri, float mps) {
-    if (!claim(asp_, pri)) return;
+    if (!within(mps, MAX_SPEED_MPS) || !claim(asp_, pri)) return;
     s_.airspeedMps = mps;
     track(s_.maxAirspeedMps, mps);
 }
 
 void TelemetryStore::groundspeed(uint8_t pri, float mps) {
-    if (!claim(gsp_, pri)) return;
+    if (!within(mps, MAX_SPEED_MPS) || !claim(gsp_, pri)) return;
     s_.groundspeedMps = mps;
     track(s_.maxGroundspeedMps, mps);
 }
 
 void TelemetryStore::climb(uint8_t pri, float mps) {
-    if (!claim(clb_, pri)) return;
+    if (!within(mps, MAX_SPEED_MPS) || !claim(clb_, pri)) return;
     s_.climbMps = mps;
     if (mps > 0) track(s_.maxClimbMps, mps);
     else if (mps < 0) track(s_.maxSinkMps, -mps);
 }
 
 void TelemetryStore::altitudeRel(uint8_t pri, float relM) {
-    if (!claim(alt_, pri)) return;
+    if (!within(relM, MAX_ALT_M) || !claim(alt_, pri)) return;
     s_.altRelM = relM;
     track(s_.maxAltRelM, relM);
     deriveClimb(relM);
 }
 
 void TelemetryStore::altitudeAbs(uint8_t pri, double mslM) {
-    if (!claim(abs_, pri)) return;
+    if (!within(mslM, MAX_ALT_M) || !claim(abs_, pri)) return;
     absAltM_ = mslM;
     s_.altMslM = (float)mslM;
     if (!baselineSet_) { baselineM_ = mslM; baselineSet_ = true; }
@@ -90,7 +112,8 @@ void TelemetryStore::altitudeAbs(uint8_t pri, double mslM) {
 void TelemetryStore::deriveClimb(double altM) {
     uint32_t now = millis();
     uint32_t dt = now - climbRefMs_;
-    if (!climbPrimed_ || dt >= 3000) { // first reading, or after a gap
+    // First reading, after a gap, or after a jump no aircraft could make.
+    if (!climbPrimed_ || dt >= 3000 || !within(altM - climbRefM_, 1000)) {
         climbPrimed_ = true;
         climbRefM_ = altM;
         climbRefMs_ = now;
@@ -117,7 +140,7 @@ void TelemetryStore::updateHomeVector() {
     if (!s_.homeSet || !s_.havePos) return;
     double lat = s_.latE7 * 1e-7 * TO_RAD;
     double dN = (s_.homeLatE7 - s_.latE7) * 1e-7 * TO_RAD;
-    double dE = (s_.homeLonE7 - s_.lonE7) * 1e-7 * TO_RAD * cos(lat);
+    double dE = lonStepE7(s_.lonE7, s_.homeLonE7) * 1e-7 * TO_RAD * cos(lat);
     s_.homeDistM = (float)(EARTH_M * sqrt(dN * dN + dE * dE));
     double brg = atan2(dE, dN) / TO_RAD;
     if (brg < 0) brg += 360.0;
@@ -127,6 +150,7 @@ void TelemetryStore::updateHomeVector() {
 
 void TelemetryStore::position(uint8_t pri, int32_t latE7, int32_t lonE7) {
     if (latE7 == 0 && lonE7 == 0) return; // "no position" in every protocol here
+    if (!onEarth(latE7, lonE7)) return;
     if (!claim(pos_, pri)) return;
     s_.latE7 = latE7;
     s_.lonE7 = lonE7;
@@ -143,7 +167,7 @@ void TelemetryStore::position(uint8_t pri, int32_t latE7, int32_t lonE7) {
     }
     double lat = latE7 * 1e-7 * TO_RAD;
     double dN = (latE7 - tripLatE7_) * 1e-7 * TO_RAD;
-    double dE = (lonE7 - tripLonE7_) * 1e-7 * TO_RAD * cos(lat);
+    double dE = lonStepE7(tripLonE7_, lonE7) * 1e-7 * TO_RAD * cos(lat);
     double d = EARTH_M * sqrt(dN * dN + dE * dE);
     if (d < 5) return;             // GPS jitter while sitting still
     if (d < 2000) s_.tripM += (float)d; // bigger steps are glitches or a long dropout
@@ -156,11 +180,11 @@ void TelemetryStore::gps(uint8_t pri, uint8_t fix, uint8_t sats, float hdop) {
     s_.haveGps = true;
     s_.gpsFix = fix;
     s_.sats = sats;
-    s_.hdop = hdop;
+    s_.hdop = between(hdop, 0, 1000);
 }
 
 void TelemetryStore::home(int32_t latE7, int32_t lonE7) {
-    if (latE7 == 0 && lonE7 == 0) return;
+    if ((latE7 == 0 && lonE7 == 0) || !onEarth(latE7, lonE7)) return;
     s_.homeLatE7 = latE7;
     s_.homeLonE7 = lonE7;
     s_.homeSet = true;
@@ -169,6 +193,8 @@ void TelemetryStore::home(int32_t latE7, int32_t lonE7) {
 
 void TelemetryStore::battery(uint8_t pri, float volts, float amps, int pct) {
     if (!claim(batt_, pri)) return;
+    volts = between(volts, 0, 1000);
+    if (!within(amps, 10000)) amps = NAN;
     if (!isnan(volts)) {
         s_.battV = volts;
         if (volts > 0.5f && (isnan(s_.battMinV) || volts < s_.battMinV)) s_.battMinV = volts;
@@ -178,13 +204,13 @@ void TelemetryStore::battery(uint8_t pri, float volts, float amps, int pct) {
 }
 
 void TelemetryStore::batteryUsed(float mah) {
-    if (!isnan(mah)) s_.battUsedMah = mah;
+    if (mah >= 0 && mah <= 1e7f) s_.battUsedMah = mah;
 }
 
 void TelemetryStore::batteryCells(uint8_t count, float minCellV, float tempC) {
     s_.cellCount = count;
-    s_.cellMinV = minCellV;
-    s_.battTempC = tempC;
+    s_.cellMinV = between(minCellV, 0, 100);
+    s_.battTempC = between(tempC, -100, 400);
 }
 
 static int8_t pct8(int v) { return v < 0 ? -1 : (int8_t)(v > 100 ? 100 : v); }

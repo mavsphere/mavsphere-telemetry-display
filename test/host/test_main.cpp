@@ -519,9 +519,36 @@ static void espnowTests() {
     uint8_t junk[20] = {0}; CHECK(f.accept(b, junk, sizeof junk, 9001, p) == 0);
 }
 
+// Intact but senseless values (found by fuzz.sh, or the kind it looks for).
+static void hardeningTests() {
+    auto sentence = [](TelemetryLink &l, const std::string &body) {
+        uint8_t sum = 0; for (char c : body) sum ^= (uint8_t)c;
+        char end[8]; snprintf(end, sizeof(end), "*%02X\r\n", sum);
+        for (char c : "$" + body + end) l.feedByte((uint8_t)c);
+    };
+    { TelemetryLink l; fake_ms = 5000;
+      sentence(l, "GNGGA,1,5451.0000,N,00149.8000,W,1,12,0.8,120.0,M,,M,,");
+      CHECK(l.data().havePos); int32_t lat = l.data().latE7;
+      sentence(l, "GNGGA,1,inf,N,1e999,W,1,12,nan,-inf,M,,M,,");
+      CHECK(l.data().latE7 == lat); CHECK(isnan(l.data().hdop)); NEAR(l.data().altMslM, 120, 0.1f);
+      sentence(l, "GNRMC,1,A,9900.0000,N,00149.8000,W,1e999,nan,,,,A"); // 99 degrees north
+      CHECK(l.data().latE7 == lat); CHECK(l.data().groundspeedMps == 0); }
+    { TelemetryStore st; fake_ms = 5000;
+      st.attitude(PRI_MAVLINK, 5, 6); st.attitude(PRI_MAVLINK, NAN, 0); st.attitude(PRI_MAVLINK, 0, 1e30f);
+      st.airspeed(PRI_MAVLINK, 20); st.airspeed(PRI_MAVLINK, INFINITY);
+      st.altitudeRel(PRI_MAVLINK, 50); st.altitudeRel(PRI_MAVLINK, -1e20f);
+      st.battery(PRI_MAVLINK, 12, 3, 50); st.battery(PRI_MAVLINK, -5, NAN, -1);
+      st.heading(-90); st.heading(NAN);
+      const TelemetrySnapshot &d = st.data(2000);
+      CHECK(d.rollDeg == 5 && d.pitchDeg == 6); CHECK(d.airspeedMps == 20 && d.maxAirspeedMps == 20);
+      CHECK(d.altRelM == 50); CHECK(d.battV == 12); CHECK(d.hdgDeg == 270); }
+    { float m, brg; geoVector(0, 1799990000, 0, -1799990000, m, brg); // across the date line
+      NEAR(m, 222, 3); NEAR(brg, 90, 1); }
+}
+
 int main() {
     for (int i = 0; i < 40; i++) fake_pin[i] = 1;
-    protocolTests(); gpsRateTests(); rangeTests(); alertTests(); espnowTests(); lostTests(); otaTests(); streamTests();
+    protocolTests(); gpsRateTests(); rangeTests(); alertTests(); espnowTests(); lostTests(); otaTests(); streamTests(); hardeningTests();
     nvs.clear(); strs.clear();
 
     // ===== A: telemetry parsing =====
