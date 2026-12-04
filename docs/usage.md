@@ -139,7 +139,10 @@ relay's network.
 Shows flight mode and armed state, battery volts and percent, GPS fix and
 satellites, radio signal (from the radio's own link-quality message), climb
 rate, distance and bearing to home, and time since arming. Home is where the
-aircraft armed.
+aircraft was when the display saw it arm (before that, its first 3D fix). The
+display works this out itself and doesn't read the flight controller's home, so
+if it is switched on or restarted in mid-flight, home becomes wherever the
+aircraft is then.
 
 ## What the flight controller must send
 

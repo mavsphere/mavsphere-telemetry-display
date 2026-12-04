@@ -2,7 +2,7 @@
 
 ## Installing a release
 
-- **In the browser:** open the project's flasher page (GitHub Pages, once a release has been published), plug in the board, pick your build and press install. It needs Web Serial (Chrome or Edge on a computer). Leave "erase device" unticked to keep saved settings.
+- **In the browser:** open the [flasher page](https://mavsphere.github.io/mavsphere-telemetry-display/), plug in the board, pick your build and press install. It needs Web Serial (Chrome or Edge on a computer). Leave "erase device" unticked to keep saved settings.
 - **By hand:** download `mavsphere-<build>-<version>.bin` from the release and write it at address `0x0`, for example `esptool.py --chip esp32c3 write_flash 0x0 mavsphere-instrument-1.5.bin` (`--chip esp32` for T-Display and gateway). This clears saved settings.
 
 - **Over Wi-Fi**, once a unit already runs version 1.4 or later: use `mavsphere-<build>-<version>-update.bin`. Settings are kept. See [updating.md](updating.md).

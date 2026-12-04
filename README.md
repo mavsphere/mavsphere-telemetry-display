@@ -12,6 +12,14 @@ Part of the [MavSphere](https://github.com/mavsphere) project.
 
 ![Round display: horizon, airspeed, altitude and status](docs/images/round-overview.png)
 
+## See it working
+
+<a href="docs/media/demo.mp4"><img src="docs/media/demo-horizon.gif" width="420" alt="T-Display artificial horizon following the flight controller as it is tilted"></a>
+
+A T-Display on the bench, showing an ArduPilot flight controller over a LoRa
+radio link, with no GPS connected. [Watch the 24 s video](docs/media/demo.mp4)
+of the other pages (recorded with a slightly earlier build, no sound).
+
 ## The hardware
 
 | Ground: radio and round display | Air, without a flight controller: M10 GPS and radio |
@@ -22,14 +30,14 @@ Part of the [MavSphere](https://github.com/mavsphere) project.
 
 ## What it does
 
-- **Instruments:** artificial horizon, airspeed, ground speed, altitude (height above the arm point) and a status page. Each dial remembers its maximum.
+- **Instruments:** artificial horizon, airspeed, ground speed, altitude (height above the arm point) and a status page. Each dial remembers its highest value while armed.
 - **Units:** m/s, mph, km/h or knots; metres or feet. Changed on the unit.
 - **Dial ranges:** standard, fixed or auto-ranging.
 - **Alerts:** overspeed, altitude ceiling, minimum height, low battery (percent, volts or mAh used), GPS lost, weak radio signal and lost link. Shown on screen, on an optional WS2812 LED strip and on a buzzer or vibration motor.
 - **More pages:** vario with optional tones, flight summary and battery detail.
 - **Find a lost aircraft:** the last position is kept and saved, shown as distance and bearing, coordinates and a QR code that opens a map.
 - **Status page:** flight mode, armed state, battery, GPS fix and satellites, radio signal, climb rate, distance and bearing to home, flight time.
-- **Settings menu on the unit** (hold a button for 3 s), in groups: units, dial ranges, alerts, LED and screen brightness, protocol, radio baud rate, Wi-Fi info.
+- **Settings menu on the unit** (hold for 3 s), in groups: Display, Alerts, Lights & sound, Radio and System.
 - **Ask for streams (optional):** a unit wired to the radio can request the MAVLink data it needs, instead of you setting stream rates. Off by default, as it transmits.
 - **Flight log (optional):** about 27 minutes of flights recorded in the unit's own flash, downloaded as CSV and replayable in the simulator.
 - **Update over Wi-Fi:** screen builds take new firmware from a browser, from a page the unit serves itself.
@@ -120,10 +128,12 @@ T-Display is an original ESP32, and flashing the wrong one will not run. VS Code
 Upload button uses the default environment (`instrument`), so choose the
 environment in the PlatformIO toolbar first.
 
-Then on the flight controller, send the telemetry streams the display needs
-(ATTITUDE, VFR_HUD, GLOBAL_POSITION_INT, and for the status page and battery
-alert SYS_STATUS and GPS_RAW_INT: set `SRx_EXT_STAT`), or turn on **Ask for
-streams** so the display requests them. Details in [docs/usage.md](docs/usage.md).
+Then on an ArduPilot flight controller, set the stream rates for the radio's
+serial port (`SRx_`, called `MAVn_` from ArduPilot 4.7) so the display gets
+ATTITUDE, VFR_HUD, GLOBAL_POSITION_INT, SYS_STATUS, GPS_RAW_INT and, for battery
+capacity used, BATTERY_STATUS. Or turn on **Radio > Ask for streams** on a unit
+wired to the radio and let the display request them. Which parameter sends what
+is in [docs/usage.md](docs/usage.md#what-the-flight-controller-must-send).
 
 ## Documentation
 
@@ -140,14 +150,18 @@ streams** so the display requests them. Details in [docs/usage.md](docs/usage.md
 
 ## Status
 
-Tested on real hardware: both displays, the LR868-F radio link, the Wi-Fi relay,
-a T-Display relay build and update over Wi-Fi. The settings menu, LED strip, status page, web
-page and the GPS-only mode were verified in a PC build with simulated data. The
-menu has since been regrouped.
+Tested on real hardware: both displays, the LR868-F radio link with MAVLink from
+ArduPilot, the Wi-Fi relay, a T-Display relay build, update over Wi-Fi and the
+grouped settings menu. The video above also shows the vario and battery pages on
+real hardware. Without a GPS connected there, anything that needs a position has
+only been seen with simulated data, as have the LED strip, web page and GPS-only
+mode.
 
 **Not yet tried on hardware:** CRSF, LTM and S.Port, ESP-NOW, the captive portal
-and `mavsphere.local`, the new alerts, buzzer and pages, auto-ranging, the find
-and map pages, the Wi-Fi password and settings lock, the grouped menu, asking for streams, the flight log, and the M10 setup script. If you hit something on real hardware, please open an issue.
+and `mavsphere.local`, the new alerts and buzzer, auto-ranging, the find and map
+pages with a real GPS position, the Wi-Fi password and settings lock, asking for
+streams, the flight log and the M10 setup script. If you hit something on real
+hardware, please open an issue.
 
 ## Contributing
 
