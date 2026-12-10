@@ -18,7 +18,7 @@
 - `src/flight_log.*` - flight recorder in the spare flash partition, and its CSV export ([flight-log.md](flight-log.md))
 - `src/espnow_*` - ESP-NOW packet format and receiver
 - `src/display_config.h` - screen size per display
-- `src/input.*` - touch and buttons: tap or press, and hold
+- `src/input.*`, `src/touch_tracker.h`, `src/touch_layout.h` - buttons and the touch panel. `TouchTracker` turns finger samples into taps, holds and swipes (no hardware in it, so the host tests run it directly); `touch_layout.h` has the menu's button rectangles, shared by the drawing and the hit test
 - `src/relay.*`, `src/wifi_source.*`, `src/wifi_config.h`, `src/gateway_main.cpp` - Wi-Fi relay, receiver, name, screenless gateway
 - `src/webui.*`, `src/state_json.*`, `src/web_page.h` - web page and its JSON on the relay unit
 - `src/update_mode.*`, `src/update_page.h`, `src/ota_image.*`, `src/fw_id.h` - update over Wi-Fi ([updating.md](updating.md)). A new build environment needs a matching id in `fw_id.h`, or CI rejects it
@@ -43,6 +43,23 @@ UI code only reads `TelemetrySnapshot`.
 - The ESP32 SDK defines a `STATUS` type, which is why the status page enum is called `STATUS_PAGE`.
 - The web server runs in its own FreeRTOS task and only touches mutex-guarded copies of the data.
 - Settings live in NVS (`Preferences`, namespace `instrument`).
+
+## Touch panel orientation
+
+The round board's CST816D reports raw X and Y, and a panel mounted differently
+can swap or mirror them. Swipes would then go the wrong way. Add to the
+environment's `build_flags` in `platformio.ini` (try one at a time):
+
+```
+-D TOUCH_FLIP_X=1
+-D TOUCH_FLIP_Y=1
+-D TOUCH_SWAP_XY=1
+-D TOUCH_DEBUG=1      ; prints "[touch] x= y=" for every sample on the USB serial port
+```
+
+With `TOUCH_DEBUG`, touch the top, bottom, left and right edges: X should run
+0 to 239 left to right, and Y 0 to 239 top to bottom. The menu's buttons are
+hit-tested at those screen positions.
 
 ## Simulator
 

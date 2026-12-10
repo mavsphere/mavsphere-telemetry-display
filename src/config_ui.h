@@ -9,8 +9,13 @@
 //
 //   Two buttons (T-Display):  A short = change value, A long = change back,
 //                             B short = next item, B long = up / save and exit.
-//   One button (round board): tap = change value, hold = next item,
+//   One button (BOOT on the round board): tap = change value, hold = next item,
 //                             hold 3 s = up / save and exit.
+//   Touch (round board):  tap the middle = change value (a group opens),
+//                         tap < or > = previous / next item,
+//                         tap Back (Save at the top level) = up / save and exit,
+//                         swipe left / right = change value back / forward,
+//                         swipe up / down = next / previous item.
 // The last top-level item, "Save & exit", also exits when you "change" it.
 
 constexpr uint8_t CONFIG_INFO_PAGES = 2;
@@ -42,12 +47,14 @@ public:
 private:
     void render(const Settings &s);
     void goUp(); // from a group to the top level
+    void step(int d); // next (+1) or previous (-1) shown item in this list
 
     lv_obj_t *lblTitle_ = nullptr;
     lv_obj_t *lblName_ = nullptr;
     lv_obj_t *lblValue_ = nullptr;
     lv_obj_t *lblInfo_ = nullptr;
     lv_obj_t *lblHint_ = nullptr;
+    lv_obj_t *lblBack_ = nullptr; // touch builds: the Back / Save button's text
     InfoProvider info_ = nullptr;
     uint8_t item_ = 0;
     uint8_t menu_ = 0, pos_ = 0, topPos_ = 0; // which list, and where in it

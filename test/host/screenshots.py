@@ -33,6 +33,9 @@ rmap = {"horizon": "horizon", "airspeed": "asp_mph", "altitude": "alt_m", "overs
         "min-height-alert": "min_height", "find-home": "find_home", "find-lost": "find_lost", "map-lost": "map_lost",
         "menu": "cfg_menu", "ask-streams": "cfg_streams", "update-mode": "update", "flight-log": "cfg_log", "wifi-password": "cfg_password", "gps-groundspeed": "gps_groundspeed", "gps-status": "gps_status", "gps-horizon": "gps_horizon"}
 for k, v in rmap.items(): round_png(R + v + ".ppm", f"{OUT}/round-{k}.png")
+# The touch menu exists only on the round board.
+for k, v in {"touch-menu": "cfg_touch", "touch-alerts": "cfg_touch_alerts", "touch-info": "cfg_touch_info"}.items():
+    round_png(R + v + ".ppm", f"{OUT}/round-{k}.png")
 tmap = dict(rmap); tmap["wifi-info"] = "cfg_info0"
 for k, v in tmap.items(): load(T + v + ".ppm").save(f"{OUT}/tdisplay-{k}.png")
 sheet([f"{OUT}/round-{k}.png" for k in ("horizon", "airspeed", "altitude", "status")], f"{OUT}/round-overview.png", 4)

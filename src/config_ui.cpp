@@ -2,6 +2,7 @@
 #include "display_config.h"
 #include "ranges.h"
 #include "flight_log.h"
+#include "touch_layout.h"
 #include <esp_system.h>
 #include <math.h>
 #include <stdio.h>
@@ -76,6 +77,27 @@ static float alertMax(float rangeSi, float scale, float standard) {
     return v > standard ? v : standard;
 }
 
+// A drawn button. Taps are matched against the same rectangle by touchui::zoneAt,
+// so this is only the picture. Returns its label.
+static lv_obj_t *makeButton(lv_obj_t *parent, const touchui::Rect &r, const char *text) {
+    lv_obj_t *b = lv_obj_create(parent);
+    lv_obj_remove_style_all(b);
+    lv_obj_set_pos(b, r.x, r.y);
+    lv_obj_set_size(b, r.w, r.h);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(b, lv_palette_darken(LV_PALETTE_GREY, 3), 0);
+    lv_obj_set_style_border_width(b, 2, 0);
+    lv_obj_set_style_border_color(b, lv_palette_main(LV_PALETTE_CYAN), 0);
+    lv_obj_set_style_radius(b, 14, 0);
+    lv_obj_t *l = lv_label_create(b);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_20, 0);
+    lv_obj_set_style_text_color(l, lv_color_white(), 0);
+    lv_label_set_text(l, text);
+    lv_obj_center(l);
+    return l;
+}
+
 void ConfigUI::begin(lv_obj_t *parent, InfoProvider info) {
     info_ = info;
 
@@ -99,7 +121,23 @@ void ConfigUI::begin(lv_obj_t *parent, InfoProvider info) {
     lv_obj_set_style_text_font(lblHint_, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(lblHint_, lv_palette_main(LV_PALETTE_GREY), 0);
 
-    if (SCREEN_ROUND) {
+    if (SCREEN_ROUND && INPUT_HAS_TOUCH) {
+        // Touch layout: the middle is the value, with big buttons below it
+        // (see touch_layout.h). No hint line: the buttons say what they do.
+        lv_obj_set_width(lblInfo_, 190);
+        lv_obj_set_style_text_align(lblInfo_, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_width(lblName_, 190);
+        lv_obj_set_style_text_align(lblName_, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_long_mode(lblName_, LV_LABEL_LONG_CLIP);
+        lv_obj_align(lblTitle_, LV_ALIGN_TOP_MID, 0, 22);
+        lv_obj_align(lblName_, LV_ALIGN_TOP_MID, 0, 44);
+        lv_obj_align(lblValue_, LV_ALIGN_TOP_MID, 0, 80);
+        lv_obj_align(lblInfo_, LV_ALIGN_TOP_MID, 0, 72);
+        lv_obj_add_flag(lblHint_, LV_OBJ_FLAG_HIDDEN);
+        makeButton(parent, touchui::PREV_BTN, LV_SYMBOL_LEFT);
+        makeButton(parent, touchui::NEXT_BTN, LV_SYMBOL_RIGHT);
+        lblBack_ = makeButton(parent, touchui::BACK_BTN, "Back");
+    } else if (SCREEN_ROUND) {
         lv_obj_set_width(lblHint_, 170);
         lv_obj_set_style_text_align(lblHint_, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_width(lblInfo_, 190);
@@ -157,6 +195,10 @@ void ConfigUI::render(const Settings &s) {
     snprintf(buf, sizeof(buf), "%s  %d/%d", m.title, position, count);
     lv_label_set_text(lblTitle_, buf);
     lv_label_set_text(lblName_, ITEM_NAMES[item_]);
+    if (lblBack_) {
+        lv_label_set_text(lblBack_, menu_ ? "Back" : "Save");
+        lv_obj_center(lblBack_);
+    }
     if (SCREEN_ROUND) lv_label_set_text(lblHint_, menu_ ? "tap: change   hold: next\nhold 3 s: groups"
                                                        : "tap: select   hold: next\nhold 3 s: save & exit");
     else              lv_label_set_text(lblHint_, menu_ ? "A:change  B:next  hold B:groups"
@@ -241,13 +283,54 @@ void ConfigUI::goUp() {
     eraseText_ = nullptr;
 }
 
+// Items that do something rather than hold a value. A swipe never triggers
+// these; only a deliberate tap does.
+static bool isAction(uint8_t item) {
+    switch (item) {
+        case CI_RESETMAX: case CI_UPDATE: case CI_LOGERASE: case CI_BACK: case CI_EXIT:
+        case CI_G_DISPLAY: case CI_G_ALERTS: case CI_G_LIGHTS: case CI_G_RADIO: case CI_G_SYSTEM:
+            return true;
+        default:
+            return false;
+    }
+}
+
+void ConfigUI::step(int d) {
+    const MenuList &m = MENUS[menu_];
+    do { pos_ = (uint8_t)((pos_ + m.count + d) % m.count); } while (!shown(m.items[pos_]));
+    item_ = m.items[pos_];
+    confirmUpdate_ = false;
+    refusal_ = nullptr;
+    confirmErase_ = false;
+    eraseText_ = nullptr;
+    infoPage_ = 0;
+}
+
 ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
     ConfigOutcome out;
     int dir = 0;
     bool next = false;
+    bool prev = false;
     bool hold = false; // the long hold: up from a group, out from the top
 
-    if (INPUT_HAS_SECOND_BUTTON) {
+    if (INPUT_HAS_TOUCH && ev.fromTouch()) {
+        switch (ev.type) {
+            case PressType::SWIPE_UP:    next = true; break;   // the list moves up to the next item
+            case PressType::SWIPE_DOWN:  prev = true; break;
+            case PressType::SWIPE_RIGHT: dir = +1;    break;
+            case PressType::SWIPE_LEFT:  dir = -1;    break;
+            case PressType::VLONG:       hold = true; break;   // the old 3 s hold still goes back
+            case PressType::SHORT:
+                switch (touchui::zoneAt(ev.x, ev.y)) {
+                    case touchui::ZONE_PREV:  prev = true; break;
+                    case touchui::ZONE_NEXT:  next = true; break;
+                    case touchui::ZONE_BACK:  hold = true; break;
+                    default:                  dir = +1;    break;
+                }
+                break;
+            default: break; // a LONG press does nothing here: too easy to do by accident
+        }
+    } else if (INPUT_HAS_SECOND_BUTTON) {
         if (ev.button == 0) {
             if (ev.type == PressType::SHORT) next = true;
             else hold = true;                           // B long
@@ -266,16 +349,9 @@ ConfigOutcome ConfigUI::handle(const InputEvent &ev, Settings &s) {
         else       out.exit = true;
     }
 
-    if (next) {
-        const MenuList &m = MENUS[menu_];
-        do { pos_ = (pos_ + 1) % m.count; } while (!shown(m.items[pos_]));
-        item_ = m.items[pos_];
-        confirmUpdate_ = false;
-        refusal_ = nullptr;
-        confirmErase_ = false;
-        eraseText_ = nullptr;
-        infoPage_ = 0;
-    }
+    if (next) step(+1);
+    if (prev) step(-1);
+    if (dir != 0 && ev.fromTouch() && ev.type != PressType::SHORT && isAction(item_)) dir = 0;
     if (dir != 0) {
         switch (item_) {
             case CI_SPEED:

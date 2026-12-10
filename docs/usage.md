@@ -2,11 +2,33 @@
 
 ## Controls
 
+### Round board: touch screen
+
+| Gesture | In normal use | In the settings menu |
+|---|---|---|
+| **Swipe left** | Next page | Change the value back |
+| **Swipe right** | Previous page | Change the value forward |
+| **Swipe up** | Open the settings menu | Next item |
+| **Swipe down** | (nothing yet) | Previous item |
+| **Tap** | Next page | Middle of the screen: change the value, or open a group. **<** and **>**: previous / next item. **Back** (**Save** at the top level): go up, or save and exit |
+| Hold 1.5 s | Reset the recorded maximums | (nothing: too easy to do by accident) |
+| Hold 3 s | Open the settings menu | Back / save and exit |
+
+![Touch settings menu](images/round-touch-menu.png) ![Alert threshold, changed with a swipe](images/round-touch-alerts.png)
+
+A swipe never presses an action: Reset max values, Firmware update, Erase flight
+log, groups, Back and Save & exit all need a tap. The BOOT button still works as
+a single button (below), so a unit with a dead or badly aligned touch panel is
+never stuck. If swipes go the wrong way on your unit, see
+[development.md](development.md#touch-panel-orientation).
+
+### One button (BOOT on the round board)
+
 | Press | In normal use | In the settings menu |
 |---|---|---|
-| Short (tap / button) | Next page | Change the value |
-| Hold 1.5 s | Reset the recorded maximums | Next item (round board) |
-| Hold 3 s | Open the settings menu | Back to the groups, or save and exit (round board) |
+| Short | Next page | Change the value |
+| Hold 1.5 s | Reset the recorded maximums | Next item |
+| Hold 3 s | Open the settings menu | Back to the groups, or save and exit |
 
 Pages, in order: artificial horizon, airspeed, ground speed, altitude, status,
 vario, flight summary, battery, find, map. Turn **Extra pages** off to leave out
@@ -14,7 +36,9 @@ vario, summary and battery.
 The choice is saved, so each unit restarts on its own page. Don't hold BOOT
 while powering up: that enters download mode.
 
-**T-Display** has two buttons. Either one steps through the pages. In the
+### T-Display: two buttons
+
+Either button steps through the pages. In the
 menu, **A** (left, GPIO0) changes the value (hold: change it back) and **B**
 (right, GPIO35) goes to the next item (hold: back to the groups, then save and exit). Open the menu by
 holding **B** for 3 seconds.

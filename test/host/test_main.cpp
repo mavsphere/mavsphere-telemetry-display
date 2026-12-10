@@ -22,6 +22,8 @@
 #include "modes.h"
 #include "state_json.h"
 #include "input.h"
+#include "touch_tracker.h"
+#include "touch_layout.h"
 #include "WebServer.h"
 #include "freertos/task.h"
 #include "Adafruit_NeoPixel.h"
@@ -32,6 +34,7 @@ std::vector<std::vector<uint32_t>> led_frames; int led_brightness = 0; uint16_t 
 int restarts = 0; std::string ap_name, ap_pass; HTTPUpload http_upload; std::function<void()> upload_handler; UpdateStub Update;
 HardwareSerial Serial, Serial1, Serial2; std::string air; int out_pin[40], out_edges[40];
 std::vector<std::vector<uint8_t>> espnow_air; esp_now_recv_cb_t espnow_cb = nullptr; std::string mdns_name; std::function<void()> not_found; TaskFunction_t captured_task; Req req; std::map<std::string,std::function<void()>> routes;
+int fake_touch_present = 0, fake_touch_down = 0, fake_touch_x = 0, fake_touch_y = 0;
 void setup(); void loop();
 
 static int fails = 0;
@@ -406,6 +409,31 @@ static std::vector<std::vector<std::string>> logRows() {
 static void logFor(const TelemetrySnapshot &d, bool link, uint8_t mode, uint32_t ms) {
     for (uint32_t t = 0; t < ms; t += 100) { fake_ms += 100; flightLog.update(d, link, mode, fake_ms); }
 }
+
+// ---------- touch: the gesture classifier on its own, then the real screens ----------
+static void touchTrackerTests() {
+    typedef InputEvent E; typedef PressType P;
+    // Samples at 20 ms. Returns the one event the whole touch produced (checks there is only one).
+    struct Run { TouchTracker t; uint32_t now = 1000; int events = 0; E last;
+        void step(bool down, int x, int y) { E e = t.update(down, (int16_t)x, (int16_t)y, now); if (e.type != P::NONE) { events++; last = e; } now += 20; }
+        void hold(int ms, int x, int y) { for (int i = 0; i < ms / 20; i++) step(true, x, y); }
+        void lift(int ms) { for (int i = 0; i < ms / 20; i++) step(false, 0, 0); } };
+
+    { Run r; r.hold(100, 100, 120); r.lift(200); CHECK(r.events == 1 && r.last.type == P::SHORT); CHECK(r.last.x == 100 && r.last.y == 120); CHECK(r.last.fromTouch()); }
+    { Run r; r.hold(1700, 50, 60); r.lift(200); CHECK(r.events == 1 && r.last.type == P::LONG); }
+    { Run r; r.hold(3500, 50, 60); CHECK(r.events == 1 && r.last.type == P::VLONG); r.lift(200); CHECK(r.events == 1); }   // lifting after a VLONG says nothing more
+    { Run r; r.hold(100, 100, 100); r.step(false, 0, 0); r.step(false, 0, 0); r.hold(100, 100, 100); r.lift(200); CHECK(r.events == 1 && r.last.type == P::SHORT); } // a flicker is not a lift
+    { Run r; r.hold(100, 100, 100); r.hold(100, 128, 90); r.lift(200); CHECK(r.events == 1 && r.last.type == P::SHORT); }   // 28 px of wobble is still a tap
+    struct Dir { int dx, dy; P want; };
+    const Dir dirs[] = {{-50, 0, P::SWIPE_LEFT}, {50, 0, P::SWIPE_RIGHT}, {0, -50, P::SWIPE_UP}, {0, 50, P::SWIPE_DOWN}, {40, -45, P::SWIPE_UP}, {-45, 40, P::SWIPE_LEFT}};
+    for (const Dir &d : dirs) {
+        Run r; for (int i = 0; i <= 6; i++) { r.step(true, 120 + d.dx * i / 6, 120 + d.dy * i / 6); }
+        CHECK(r.events == 1 && r.last.type == d.want); CHECK(r.last.x == 120 && r.last.y == 120);   // reported at once, from where it started
+        r.hold(2000, 120 + d.dx, 120 + d.dy); r.lift(200); CHECK(r.events == 1);                      // staying down or lifting adds nothing
+    }
+    { Run r; r.hold(60, 100, 100); r.lift(200); r.hold(60, 100, 100); r.lift(200); CHECK(r.events == 2); }   // two separate taps
+    { InputEvent e; CHECK(!e.fromTouch()); }                                                                 // buttons carry no position
+}
 static void menuTests(const char *tag) {
     char fn[64];
     nmeaOn = false; feedOn = true; tele.armed = true; run(1000);
@@ -683,9 +711,80 @@ static void benchTests() {
       CHECK(st.data(2000).maxAirspeedMps == 25); }
 }
 
+
+#ifndef DISPLAY_TDISPLAY
+// The round board's touch screen, through the real input code and screens.
+static void finger(int x, int y, int ms) { fake_touch_down = 1; fake_touch_x = x; fake_touch_y = y; run(ms); }
+static void lift() { fake_touch_down = 0; run(200); }
+static void tapAt(int x, int y) { finger(x, y, 100); lift(); }
+static void swipe(int x0, int y0, int x1, int y1) {
+    for (int i = 0; i <= 6; i++) finger(x0 + (x1 - x0) * i / 6, y0 + (y1 - y0) * i / 6, 40);
+    lift();
+}
+static void tapRect(const touchui::Rect &r) { tapAt(r.x + r.w / 2, r.y + r.h / 2); }
+static void touchScreenTests(const char *tag) {
+    char fn[64];
+    nvs.clear(); nvs["su"] = 0; nvs["os"] = 0; fake_touch_present = 1; fake_touch_down = 0;   // a known start: the menu tests before this changed the units
+    nmeaOn = false; feedOn = true; tele.armed = true;
+    setup(); run(1000);
+    CHECK(nvs["page"] == 0);                                                // horizon
+    swipe(180, 120, 60, 120); CHECK(nvs["page"] == 1);                      // swipe left: next page
+    swipe(60, 120, 180, 120); CHECK(nvs["page"] == 0);                      // swipe right: back
+    swipe(60, 120, 180, 120); CHECK(nvs["page"] == 9);                      // and round the end to the last page
+    swipe(180, 120, 60, 120); CHECK(nvs["page"] == 0);
+    tapAt(120, 120); CHECK(nvs["page"] == 1);                               // a tap still steps forward
+    tapAt(30, 30); CHECK(nvs["page"] == 2);
+
+    // Open the menu with a swipe up. Tap the middle to open a group, swipe to change a value.
+    const int su = 1;
+    swipe(120, 190, 120, 90);
+    snprintf(fn, 64, "%scfg_touch.ppm", tag); shot(fn);
+    tapAt(120, 100);                                                        // Display group
+    swipe(70, 110, 170, 110);                                               // speed units +1
+    tapRect(touchui::BACK_BTN);                                             // Back to the groups
+    tapRect(touchui::BACK_BTN);                                             // "Save" at the top level
+    CHECK(nvs["su"] == su); CHECK(nvs["page"] == 2);                        // saved, and still on the same page
+    swipe(180, 120, 60, 120); CHECK(nvs["page"] == 3);                      // back to instruments
+
+    // The < and > buttons move between items; the menu saves on Save.
+    swipe(120, 190, 120, 90);
+    tapRect(touchui::NEXT_BTN);                                             // Alerts
+    tapAt(120, 100);                                                        // open it: overspeed alert
+    swipe(70, 110, 170, 110);                                               // first threshold
+    snprintf(fn, 64, "%scfg_touch_alerts.ppm", tag); shot(fn);
+    tapRect(touchui::BACK_BTN); tapRect(touchui::BACK_BTN);
+    CHECK(nvs["os"] > 0);
+
+    // The longest text in the menu, with the buttons below it.
+    swipe(120, 190, 120, 90);
+    for (int i = 0; i < 4; i++) tapRect(touchui::NEXT_BTN);                 // System
+    tapAt(120, 100); run(300);                                              // its first item: Wi-Fi & system info
+    snprintf(fn, 64, "%scfg_touch_info.ppm", tag); shot(fn);
+    tapRect(touchui::BACK_BTN); tapRect(touchui::BACK_BTN);
+
+    // Swipes move through items but never trigger an action. Wrapping back from
+    // the first item lands on "Save & exit": a swipe right there must not leave.
+    swipe(120, 190, 120, 90);
+    tapRect(touchui::PREV_BTN);                                             // wraps to Save & exit
+    swipe(70, 110, 170, 110); swipe(170, 110, 70, 110);
+    swipe(180, 120, 60, 120);                                               // still in the menu: this is a value swipe, not paging
+    CHECK(nvs["page"] == 3);
+    swipe(120, 90, 120, 190);                                               // swipe down: previous item (Reset max values)
+    swipe(70, 110, 170, 110);                                               // not allowed to reset
+    tapAt(120, 100);                                                        // a tap on Reset max is allowed
+    swipe(120, 190, 120, 90);                                               // swipe up: next item, Save & exit
+    tapAt(120, 100);                                                        // tap: leaves
+    swipe(180, 120, 60, 120); CHECK(nvs["page"] == 4);                      // paging works again
+
+    // The BOOT button still works alongside the screen.
+    press(BTN_B, 200); CHECK(nvs["page"] == 5);
+    fake_touch_present = 0;
+    nvs.clear(); setup(); run(500);
+}
+#endif
 int main() {
     for (int i = 0; i < 40; i++) fake_pin[i] = 1;
-    protocolTests(); gpsRateTests(); rangeTests(); alertTests(); espnowTests(); lostTests(); otaTests(); streamTests(); hardeningTests(); benchTests(); logTests();
+    touchTrackerTests(); protocolTests(); gpsRateTests(); rangeTests(); alertTests(); espnowTests(); lostTests(); otaTests(); streamTests(); hardeningTests(); benchTests(); logTests();
     nvs.clear(); strs.clear();
 
     // ===== A: telemetry parsing =====
@@ -912,6 +1011,9 @@ int main() {
     req = Req(); routes["GET /api/state"](); { FILE*f=fopen("state_gps.json","w"); fwrite(req.out.data(),1,req.out.size(),f); fclose(f); }
 #endif
     menuTests(tag);
+#ifndef DISPLAY_TDISPLAY
+    touchScreenTests(tag);
+#endif
     updateModeTests(tag);
     printf(fails ? "FAILURES: %d\n" : "ALL CHECKS PASSED\n", fails);
     return fails != 0;

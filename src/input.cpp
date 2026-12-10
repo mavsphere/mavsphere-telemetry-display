@@ -1,5 +1,6 @@
 #include "input.h"
 #include "display_config.h"
+#include "touch_tracker.h"
 
 #if !defined(DISPLAY_TDISPLAY)
   #include <Wire.h>
@@ -18,9 +19,9 @@
 #endif
 
 static constexpr uint32_t POLL_MS = 20;
-static constexpr uint32_t RELEASE_MS = 80;  // must be up this long to count as released
-static constexpr uint32_t HOLD_MS = 1500;
-static constexpr uint32_t VHOLD_MS = 3000;
+static constexpr uint32_t RELEASE_MS = TOUCH_RELEASE_MS;  // must be up this long to count as released
+static constexpr uint32_t HOLD_MS = TOUCH_HOLD_MS;
+static constexpr uint32_t VHOLD_MS = TOUCH_VHOLD_MS;
 
 #if !defined(DISPLAY_TDISPLAY)
 static void touchWrite(uint8_t reg, uint8_t value) {
@@ -30,14 +31,41 @@ static void touchWrite(uint8_t reg, uint8_t value) {
     Wire.endTransmission();
 }
 
-// False if there is no touch controller or it doesn't answer.
-static bool touched() {
+// One finger on the panel, in screen pixels. False if nothing is touching, or
+// there is no touch controller / it doesn't answer.
+//
+// If a swipe goes the wrong way on a unit, the panel is mounted differently:
+// build with -D TOUCH_FLIP_X=1, -D TOUCH_FLIP_Y=1 and/or -D TOUCH_SWAP_XY=1.
+// -D TOUCH_DEBUG=1 prints every sample on the USB serial port.
+static bool readTouch(int16_t &x, int16_t &y) {
     Wire.beginTransmission(CST816_ADDR);
-    Wire.write(0x02); // number of fingers
+    Wire.write(0x02); // finger count, then X high/low and Y high/low
     if (Wire.endTransmission() != 0) return false;
-    if (Wire.requestFrom(CST816_ADDR, (uint8_t)1) != 1) return false;
+    if (Wire.requestFrom(CST816_ADDR, (uint8_t)5) != 5) return false;
     uint8_t fingers = Wire.read();
-    return fingers > 0 && fingers < 3;
+    uint8_t xh = Wire.read(), xl = Wire.read(), yh = Wire.read(), yl = Wire.read();
+    if (fingers == 0 || fingers > 2) return false;
+    int px = ((xh & 0x0F) << 8) | xl;
+    int py = ((yh & 0x0F) << 8) | yl;
+#if defined(TOUCH_SWAP_XY)
+    { int t = px; px = py; py = t; }
+#endif
+#if defined(TOUCH_FLIP_X)
+    px = SCREEN_W - 1 - px;
+#endif
+#if defined(TOUCH_FLIP_Y)
+    py = SCREEN_H - 1 - py;
+#endif
+    if (px < 0) px = 0;
+    if (py < 0) py = 0;
+    if (px > SCREEN_W - 1) px = SCREEN_W - 1;
+    if (py > SCREEN_H - 1) py = SCREEN_H - 1;
+    x = (int16_t)px;
+    y = (int16_t)py;
+#if defined(TOUCH_DEBUG)
+    Serial.printf("[touch] x=%d y=%d\n", px, py);
+#endif
+    return true;
 }
 #endif
 
@@ -58,11 +86,7 @@ void inputBegin() {
 }
 
 static bool buttonDown(int index) {
-    bool down = digitalRead(BUTTON_PINS[index]) == LOW;
-#if !defined(DISPLAY_TDISPLAY)
-    if (index == 0 && !down) down = touched();
-#endif
-    return down;
+    return digitalRead(BUTTON_PINS[index]) == LOW;
 }
 
 InputEvent inputPoll() {
@@ -76,6 +100,15 @@ InputEvent inputPoll() {
     uint32_t now = millis();
     if (now - lastPoll < POLL_MS) return ev;
     lastPoll = now;
+
+#if !defined(DISPLAY_TDISPLAY)
+    // The touch panel: taps, holds and swipes, with positions.
+    static TouchTracker tracker;
+    int16_t tx = 0, ty = 0;
+    bool touching = readTouch(tx, ty);
+    ev = tracker.update(touching, tx, ty, now);
+    if (ev.type != PressType::NONE) return ev;
+#endif
 
     for (int i = 0; i < BUTTON_COUNT; i++) {
         if (buttonDown(i)) {

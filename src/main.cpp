@@ -174,6 +174,11 @@ static uint8_t nextPage(uint8_t p) {
     return p;
 }
 
+static uint8_t prevPage(uint8_t p) {
+    do { p = (p + INSTRUMENT_COUNT - 1) % INSTRUMENT_COUNT; } while (!pageShown(p));
+    return p;
+}
+
 // Text for the "Wi-Fi & system info" pages of the settings menu.
 static void infoText(uint8_t page, char *buf, size_t n) {
     if (page == 0) {
@@ -408,15 +413,21 @@ void loop() {
                     ESP.restart();
                 }
             }
-        } else if (ev.type == PressType::SHORT) {
-            showInstrument(nextPage(current));
+        } else if (ev.type == PressType::SHORT || ev.type == PressType::SWIPE_LEFT) {
+            showInstrument(nextPage(current)); // a tap, or a swipe left on the touch screen
             prefs.putUChar("page", current);
+        } else if (ev.type == PressType::SWIPE_RIGHT) {
+            showInstrument(prevPage(current));
+            prefs.putUChar("page", current);
+        } else if (ev.type == PressType::SWIPE_UP) {
+            openConfig();
         } else if (ev.type == PressType::LONG) {
             telemetry.resetMax();
             updateCurrent(telemetry.data(), telemetry.isLinkAlive());
         } else if (ev.type == PressType::VLONG && ev.button == 0) {
             openConfig();
         }
+        // SWIPE_DOWN does nothing yet.
     }
 
     // Changes made from the web page.
