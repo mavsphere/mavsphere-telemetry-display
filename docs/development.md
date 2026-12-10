@@ -90,3 +90,12 @@ reader, under AddressSanitizer and UndefinedBehaviorSanitizer. It stops on a bad
 memory access or impossible conversion, and fails if a value outside sensible
 bounds gets through. CI runs it on every push. A failure prints its seed; the
 same seed and rounds reproduce it.
+
+## Round board: TFT_eSPI patch (ESP32-C3)
+
+TFT_eSPI 2.5.x uses `SPI_PORT = SPI2_HOST` (1) on the ESP32-C3, but the Arduino-ESP32 2.0.x
+headers only know SPI port 2 (`REG_SPI_BASE(i)` is 0 for any other value). The first display write
+then stores to address `0x10`: a `Store access fault` inside `tft.init()`, a boot loop and a black
+screen. `tools/patch_tft_espi.py` runs before the build (round-board envs only) and changes that one
+line in the downloaded library copy to `2`. It does nothing if the line is not there. Do **not**
+add `USE_HSPI_PORT` for the C3: the core has no second user SPI bus, so the TFT would get no bus.
