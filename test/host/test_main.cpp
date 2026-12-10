@@ -32,7 +32,7 @@
 uint32_t fake_ms = 1; int fake_pin[40]; int bl_duty = -1; std::map<std::string,double> nvs; std::map<std::string,std::string> strs; int wifi_clients = 1;
 std::vector<std::vector<uint32_t>> led_frames; int led_brightness = 0; uint16_t fb[240*240];
 int restarts = 0; std::string ap_name, ap_pass; HTTPUpload http_upload; std::function<void()> upload_handler; UpdateStub Update;
-HardwareSerial Serial, Serial1, Serial2; std::string air; int out_pin[40], out_edges[40];
+HardwareSerial Serial, Serial1, Serial2; std::string air; int out_pin[40], out_edges[40], ledc_changes[16];
 std::vector<std::vector<uint8_t>> espnow_air; esp_now_recv_cb_t espnow_cb = nullptr; std::string mdns_name; std::function<void()> not_found; TaskFunction_t captured_task; Req req; std::map<std::string,std::function<void()>> routes;
 int fake_touch_present = 0, fake_touch_down = 0, fake_touch_x = 0, fake_touch_y = 0;
 void setup(); void loop();
@@ -109,6 +109,8 @@ static void run(int ms) { for (int t = 0; t < ms; t += 5) { static int k = 0;
  } sendRadio(); loop(); } }
 #ifdef DISPLAY_TDISPLAY
 static const int BTN_B = 35, BTN_A = 0;
+#elif defined(DISPLAY_S032)
+static const int BTN_B = 0, BTN_A = 0;   // BOOT
 #else
 static const int BTN_B = 9, BTN_A = 9;
 #endif
@@ -281,6 +283,9 @@ static void otaTests() {
     CHECK(judge(image("tdisplay", 0), "tdisplay_relay", 0) == ImageVerdict::OTHER_BUILD);
     CHECK(judge(image("tdisplay", 0), "tdisplay_relay", 0, true) == ImageVerdict::OK);
     CHECK(judge(image("instrument", 0), "tdisplay", 0, true) == ImageVerdict::WRONG_BOARD);     // force never crosses boards
+    CHECK(judge(image("s032_relay", 0), "s032_relay", 0) == ImageVerdict::OK);                    // digits in a build id
+    CHECK(judge(image("s032_wifi", 0), "s032_relay", 0) == ImageVerdict::OTHER_BUILD);
+    CHECK(judge(image("s032_relay", 0), "tdisplay_relay", 0, true) == ImageVerdict::WRONG_BOARD);
     CHECK(judge(image("instrument", 5), "tdisplay", 0, true) == ImageVerdict::WRONG_CHIP);
     CHECK(judge(image("", 0), "tdisplay", 0, true) == ImageVerdict::NO_MARKER);                 // gateway, or too old
     { auto v = image("instrument", 5); v[33] = 0; CHECK(judge(v, "instrument", 5) == ImageVerdict::NOT_APP); }   // a bootloader / full USB image
@@ -714,7 +719,9 @@ static void benchTests() {
 
 #ifndef DISPLAY_TDISPLAY
 // The round board's touch screen, through the real input code and screens.
-static void finger(int x, int y, int ms) { fake_touch_down = 1; fake_touch_x = x; fake_touch_y = y; run(ms); }
+// x, y are screen pixels of the 240x240 area. On the S032 the controller reports
+// the whole 320x240 panel, with that area 40 pixels in from the left.
+static void finger(int x, int y, int ms) { fake_touch_down = 1; fake_touch_x = x + DISPLAY_OFFSET_X; fake_touch_y = y; run(ms); }
 static void lift() { fake_touch_down = 0; run(200); }
 static void tapAt(int x, int y) { finger(x, y, 100); lift(); }
 static void swipe(int x0, int y0, int x1, int y1) {
@@ -839,8 +846,10 @@ int main() {
 
     nvs.clear();
     setup();
-#ifdef DISPLAY_TDISPLAY
+#if defined(DISPLAY_TDISPLAY)
     const char *tag = "t_";
+#elif defined(DISPLAY_S032)
+    const char *tag = "s_";
 #else
     const char *tag = "r_";
 #endif
@@ -987,7 +996,9 @@ int main() {
     snprintf(fn,64,"%sasp_auto.ppm",tag); shot(fn);
     tele.alt = 20; out_edges[32] = 0; run(2000); req = Req(); routes["GET /api/state"](); CHECK(req.out.find("\"alert\":\"MIN HEIGHT\"") != std::string::npos);
     snprintf(fn,64,"%smin_height.ppm",tag); shot(fn);
-#ifdef BUZZER_PIN
+#if defined(BUZZER_TONE_HZ)
+    CHECK(ledc_changes[2] > 3);      // the speaker amplifier: a tone on its own LEDC channel, switched on and off
+#elif defined(BUZZER_PIN)
     CHECK(out_edges[32] > 3);
 #endif
     req = Req(); req.args["mn"] = "0"; req.args["pr"] = "5"; routes["POST /api/set"](); run(300); CHECK(Serial1.invert);

@@ -21,20 +21,50 @@ static inline uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
     return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
 }
 
-static const uint16_t COLOR_SKY    = rgb565(0x4A, 0x90, 0xE2);  // light blue
-static const uint16_t COLOR_GROUND = rgb565(0x8B, 0x5A, 0x2B);  // tan/brown
-static const uint16_t COLOR_LINE   = rgb565(0xFF, 0xFF, 0xFF);  // horizon line
-static const uint16_t COLOR_BEZEL  = rgb565(0x00, 0x00, 0x00);  // outside disc
-static const uint16_t COLOR_MARKER = rgb565(0xFF, 0xD5, 0x00);  // fixed aircraft symbol
+// The S032 is a plain ESP32 with a 240x240 horizon: 115 KB as RGB565, too much
+// beside Wi-Fi. There the canvas is 8-bit indexed (one byte a pixel, with a
+// 256-entry palette in front of the pixels), which is 58 KB. The other boards
+// draw RGB565 as before.
+#if defined(DISPLAY_S032)
+  #define HORIZON_INDEXED 1
+#else
+  #define HORIZON_INDEXED 0
+#endif
+
+#if HORIZON_INDEXED
+typedef uint8_t px_t;
+static constexpr px_t COLOR_SKY = 0, COLOR_GROUND = 1, COLOR_LINE = 2, COLOR_BEZEL = 3, COLOR_MARKER = 4;
+static constexpr size_t PALETTE_BYTES = 256 * 4;
+static constexpr size_t CANVAS_BYTES = PALETTE_BYTES + (size_t)SCREEN_W * SCREEN_H;
+static inline px_t *pixels(lv_color_t *buf) { return (px_t *)buf + PALETTE_BYTES; }
+#else
+typedef uint16_t px_t;
+static const px_t COLOR_SKY    = rgb565(0x4A, 0x90, 0xE2);  // light blue
+static const px_t COLOR_GROUND = rgb565(0x8B, 0x5A, 0x2B);  // tan/brown
+static const px_t COLOR_LINE   = rgb565(0xFF, 0xFF, 0xFF);  // horizon line
+static const px_t COLOR_BEZEL  = rgb565(0x00, 0x00, 0x00);  // outside disc
+static const px_t COLOR_MARKER = rgb565(0xFF, 0xD5, 0x00);  // fixed aircraft symbol
+static constexpr size_t CANVAS_BYTES = sizeof(lv_color_t) * SCREEN_W * SCREEN_H;
+static inline px_t *pixels(lv_color_t *buf) { return (px_t *)buf; }
+#endif
 
 void HorizonUI::begin(lv_obj_t *parent) {
     // Heap, not static: a static 240x135 buffer (65 KB) overflows the classic
     // ESP32's 124 KB static DRAM limit. Heap can use the rest of the RAM.
     if (!canvasBuf_) {
-        canvasBuf_ = (lv_color_t *)malloc(sizeof(lv_color_t) * SCREEN_W * SCREEN_H);
+        canvasBuf_ = (lv_color_t *)malloc(CANVAS_BYTES);
     }
     canvas_ = lv_canvas_create(parent);
+#if HORIZON_INDEXED
+    lv_canvas_set_buffer(canvas_, canvasBuf_, SCREEN_W, SCREEN_H, LV_IMG_CF_INDEXED_8BIT);
+    lv_canvas_set_palette(canvas_, COLOR_SKY,    lv_color_make(0x4A, 0x90, 0xE2));
+    lv_canvas_set_palette(canvas_, COLOR_GROUND, lv_color_make(0x8B, 0x5A, 0x2B));
+    lv_canvas_set_palette(canvas_, COLOR_LINE,   lv_color_make(0xFF, 0xFF, 0xFF));
+    lv_canvas_set_palette(canvas_, COLOR_BEZEL,  lv_color_make(0x00, 0x00, 0x00));
+    lv_canvas_set_palette(canvas_, COLOR_MARKER, lv_color_make(0xFF, 0xD5, 0x00));
+#else
     lv_canvas_set_buffer(canvas_, canvasBuf_, SCREEN_W, SCREEN_H, LV_IMG_CF_TRUE_COLOR);
+#endif
     lv_obj_center(canvas_);
 
     // Airspeed readout, left side.
@@ -78,9 +108,10 @@ void HorizonUI::drawHorizon(float rollDeg, float pitchDeg) {
     float ct = cosf(theta), st = sinf(theta);
     float horizonY = pitchDeg * PITCH_PX_PER_DEG; // in the level (unrotated) frame
 
+    px_t *const px = pixels(canvasBuf_);
     for (int y = 0; y < SCREEN_H; y++) {
         int dy = y - cy;
-        uint16_t *row = (uint16_t *)&canvasBuf_[y * SCREEN_W];
+        px_t *row = px + y * SCREEN_W;
 
         for (int x = 0; x < SCREEN_W; x++) {
             int dx = x - cx;
@@ -107,10 +138,10 @@ void HorizonUI::drawHorizon(float rollDeg, float pitchDeg) {
     // Fixed aircraft symbol: it does not rotate, so you read the background
     // against it.
     for (int i = -14; i <= 14; i++) {
-        ((uint16_t *)&canvasBuf_[cy * SCREEN_W])[cx + i] = COLOR_MARKER;
+        px[cy * SCREEN_W + cx + i] = COLOR_MARKER;
     }
     for (int i = -4; i <= 4; i++) {
-        ((uint16_t *)&canvasBuf_[(cy + i) * SCREEN_W])[cx] = COLOR_MARKER;
+        px[(cy + i) * SCREEN_W + cx] = COLOR_MARKER;
     }
 
     lv_obj_invalidate(canvas_);

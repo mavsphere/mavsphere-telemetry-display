@@ -24,7 +24,26 @@ bool buzzerOutput(const AlertState &a, const TelemetrySnapshot &d, bool linkAliv
     return nowMs % period < period / 2;
 }
 
-#if defined(BUZZER_PIN)
+#if defined(BUZZER_PIN) && defined(BUZZER_TONE_HZ)
+// An audio amplifier and speaker (the S032 board): the amplifier is AC coupled,
+// so "on" must be a tone, not a steady high level. A 50% square wave at
+// BUZZER_TONE_HZ on its own LEDC channel (the backlight uses channel 0).
+static constexpr int BUZZER_CHANNEL = 2;
+
+void buzzerBegin() {
+    ledcSetup(BUZZER_CHANNEL, BUZZER_TONE_HZ, 8);
+    ledcAttachPin(BUZZER_PIN, BUZZER_CHANNEL);
+    ledcWrite(BUZZER_CHANNEL, 0);
+}
+
+void buzzerUpdate(const AlertState &a, const TelemetrySnapshot &d, bool linkAlive, const Settings &s) {
+    static bool on = false;
+    bool want = buzzerOutput(a, d, linkAlive, s, millis());
+    if (want == on) return;
+    on = want;
+    ledcWrite(BUZZER_CHANNEL, on ? 128 : 0);
+}
+#elif defined(BUZZER_PIN)
 void buzzerBegin() {
     pinMode(BUZZER_PIN, OUTPUT);
     digitalWrite(BUZZER_PIN, LOW);

@@ -22,6 +22,10 @@ BUILDS = {
     "tdisplay_relay":    ("ESP32", "LilyGo T-Display: radio + Wi-Fi relay and web page"),
     "tdisplay_wifi":     ("ESP32", "LilyGo T-Display: Wi-Fi receiver"),
     "tdisplay_espnow":   ("ESP32", "LilyGo T-Display: ESP-NOW receiver"),
+    "s032":              ("ESP32", "ESP32-2432S032 3.2-inch: wired to the radio"),
+    "s032_relay":        ("ESP32", "ESP32-2432S032 3.2-inch: radio + Wi-Fi relay and web page"),
+    "s032_wifi":         ("ESP32", "ESP32-2432S032 3.2-inch: Wi-Fi receiver"),
+    "s032_espnow":       ("ESP32", "ESP32-2432S032 3.2-inch: ESP-NOW receiver"),
     "gateway":           ("ESP32", "Plain ESP32 (no screen): Wi-Fi relay"),
 }
 

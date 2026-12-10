@@ -6,6 +6,9 @@
 #if defined(DISPLAY_TDISPLAY)
     #define FW_BOARD "tdisplay"
     #define FW_CHIP_ID 0x0000 // ESP32, as written in an image's header
+#elif defined(DISPLAY_S032)
+    #define FW_BOARD "s032"
+    #define FW_CHIP_ID 0x0000 // ESP32
 #else
     #define FW_BOARD "instrument"
     #define FW_CHIP_ID 0x0005 // ESP32-C3

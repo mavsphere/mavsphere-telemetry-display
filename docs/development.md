@@ -46,8 +46,8 @@ UI code only reads `TelemetrySnapshot`.
 
 ## Touch panel orientation
 
-The round board's CST816D reports raw X and Y, and a panel mounted differently
-can swap or mirror them. Swipes would then go the wrong way. Add to the
+The round board's CST816D (and the ESP32-2432S032's GT911) reports raw X and Y,
+and a panel mounted differently can swap or mirror them. Swipes would then go the wrong way. Add to the
 environment's `build_flags` in `platformio.ini` (try one at a time):
 
 ```

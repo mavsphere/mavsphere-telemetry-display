@@ -57,6 +57,9 @@
 #if defined(DISPLAY_TDISPLAY)
 static constexpr int LORA_RX_PIN = 25; // header pin: ESP32 RX <- radio TX
 static constexpr int LORA_TX_PIN = 26; // header pin: ESP32 TX -> radio RX
+#elif defined(DISPLAY_S032)
+static constexpr int LORA_RX_PIN = 35; // P3 header (input-only pin, fine for RX): ESP32 RX <- radio TX
+static constexpr int LORA_TX_PIN = 22; // P3 header: ESP32 TX -> radio RX
 #else
 static constexpr int LORA_RX_PIN = 20; // P1 header: ESP32 RX <- radio TX
 static constexpr int LORA_TX_PIN = 21; // P1 header: ESP32 TX -> radio RX
@@ -103,7 +106,7 @@ static void dispFlush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *co
     uint32_t h = area->y2 - area->y1 + 1;
 
     tft.startWrite();
-    tft.setAddrWindow(area->x1, area->y1, w, h);
+    tft.setAddrWindow(area->x1 + DISPLAY_OFFSET_X, area->y1, w, h);
     tft.pushColors((uint16_t *)color_p, w * h, true);
     tft.endWrite();
 

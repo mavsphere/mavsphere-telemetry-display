@@ -24,7 +24,7 @@ void ImageCheck::feed(const uint8_t *data, size_t len) {
             if (c == (uint8_t)prefix[matched_]) matched_++;
             else matched_ = c == (uint8_t)prefix[0] ? 1 : 0;
             idLen_ = 0;
-        } else if (((c >= 'a' && c <= 'z') || c == '_') && idLen_ < ID_MAX) {
+        } else if (((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') && idLen_ < ID_MAX) { // "s032_relay" has digits
             id_[idLen_++] = (char)c;
         } else {
             if (c == ';' && idLen_ > 0) {

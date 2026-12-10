@@ -16,7 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         env: [instrument, instrument_relay, instrument_wifi, instrument_espnow,
-              tdisplay, tdisplay_relay, tdisplay_wifi, tdisplay_espnow, gateway]
+              tdisplay, tdisplay_relay, tdisplay_wifi, tdisplay_espnow,
+              s032, s032_relay, s032_wifi, s032_espnow, gateway]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

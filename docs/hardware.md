@@ -10,6 +10,7 @@
 |---|---|---|
 | ESP32-2424S012 (ESP32-C3, round, touch) | GPIO20 (RX) from radio TX, GPIO21 (TX) to radio RX, via the 1.0 mm JST-SH P1 header | Debug serial runs over native USB, which leaves these pins free. P1 also has 3V3 |
 | LilyGo T-Display (original ESP32) | GPIO25 (RX), GPIO26 (TX) | LED strip data on GPIO27, buzzer on GPIO32. Buttons on GPIO0 (A) and GPIO35 (B). The T-Display S3 needs different settings |
+| ESP32-2432S032**C** (original ESP32, 3.2", capacitive touch) | GPIO35 (RX) from radio TX, GPIO22 (TX) to radio RX, on the P3 header | See [below](#esp32-2432s032) |
 | Plain ESP32 (`gateway` build) | GPIO16 (RX2) | Listens only; relays over Wi-Fi |
 
 Pin numbers come from published pinouts. If something doesn't match your unit,
@@ -18,6 +19,36 @@ change them at the top of `src/main.cpp` (or `src/gateway_main.cpp`).
 The TX wire to the radio is only used if you turn on **Ask for streams**
 ([usage.md](usage.md#letting-the-display-ask-for-its-data)); everything else is
 listen only. The `gateway` build never transmits.
+
+## ESP32-2432S032
+
+The 3.2" board sold as ESP32-2432S032 comes in three versions: **N** (no touch),
+**R** (resistive touch, XPT2046) and **C** (capacitive touch, GT911). Only **C**
+is supported. **This port comes from the maker's schematic and demo code and has
+not been tried on a unit yet.** Builds: `s032`, `s032_relay`, `s032_wifi`,
+`s032_espnow`.
+
+| Function | Pin |
+|---|---|
+| Radio RX (from the radio's TX) | GPIO35, P3 header (an input-only pin, which is fine for RX) |
+| Radio TX | GPIO22, P3 header |
+| Touch (GT911) | I2C SDA GPIO33, SCL GPIO32, address 0x5D (or 0x14) |
+| Screen (ST7789) | SPI: CS 15, DC 2, SCLK 14, MOSI 13, MISO 12, backlight 27 |
+| Alert tone | GPIO26, the speaker amplifier. **Connect a small speaker to the P4 connector**; nothing sounds without one |
+| BOOT button | GPIO0 (a short press is a tap, as on the round board) |
+
+- **Layout.** The screens are drawn for a 240x240 round face, so the 320x240
+  panel shows that in the middle, with a black bar either side. Swipes work
+  anywhere on the panel; a tap on a bar counts as the nearest edge of the picture.
+- **Touch controls** are the same as the round board: [usage.md](usage.md#round-board-touch-screen).
+- **Colours or swipes wrong?** If red and blue are swapped, change
+  `TFT_RGB_ORDER=TFT_BGR` to `TFT_RGB` in `platformio.ini`. If swipes go the
+  wrong way, see [development.md](development.md#touch-panel-orientation).
+- **Unused so far:** the RGB LED (GPIO17, 4, 16), the light sensor (GPIO34), the
+  SD slot (CS 5, MOSI 23, MISO 19, CLK 18) and the battery charger. There is no
+  LED strip pin; the alerts use the tone.
+- **Radio on GPIO35 and 22.** GPIO21 is shared with the touch interrupt line,
+  so it is left alone.
 
 ## Parts
 

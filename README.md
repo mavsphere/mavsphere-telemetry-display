@@ -86,6 +86,7 @@ Finding a lost aircraft:
 |---|---|---|
 | ESP32-2424S012 | ESP32-C3, 1.28" round 240x240, touch | Radio on the P1 header (GPIO20 RX, GPIO21 TX) |
 | LilyGo T-Display (original) | ESP32, 1.14" 240x135, two buttons | Radio on GPIO25 RX, GPIO26 TX. LED strip on GPIO27. Not the S3 version |
+| ESP32-2432S032**C** | ESP32, 3.2" 320x240, capacitive touch | Radio on GPIO35 RX, GPIO22 TX (P3 header). Speaker for alerts. **Not yet tried on a unit**, see [docs/hardware.md](docs/hardware.md#esp32-2432s032) |
 
 Radio: an LR868-F LoRa radio pair (air unit on the aircraft, ground unit on the
 display). Any serial MAVLink radio that gives you 3.3 V logic should work.
@@ -122,10 +123,14 @@ Environments (pick the one for your board and role):
 | `tdisplay_relay` | T-Display | Wired to the radio, plus Wi-Fi access point and web page |
 | `tdisplay_wifi` | T-Display | No radio: joins the relay's Wi-Fi and receives |
 | `tdisplay_espnow` | T-Display | No radio: receives the relay's ESP-NOW broadcast |
+| `s032` | ESP32-2432S032C | Wired to the radio only |
+| `s032_relay` | ESP32-2432S032C | Wired to the radio, plus Wi-Fi access point and web page |
+| `s032_wifi` | ESP32-2432S032C | No radio: joins the relay's Wi-Fi and receives |
+| `s032_espnow` | ESP32-2432S032C | No radio: receives the relay's ESP-NOW broadcast |
 | `gateway` | none | Screenless relay on a plain ESP32 |
 
 Careful: the build must match the chip. The round board is an ESP32-C3 and the
-T-Display is an original ESP32, and flashing the wrong one will not run. VS Code's
+T-Display and the ESP32-2432S032 are original ESP32s, and flashing the wrong one will not run. VS Code's
 Upload button uses the default environment (`instrument`), so choose the
 environment in the PlatformIO toolbar first.
 

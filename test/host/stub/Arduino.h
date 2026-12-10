@@ -34,7 +34,7 @@ extern int out_pin[40]; extern int out_edges[40];
 static inline void digitalWrite(int p,int v){if(p>=0&&p<40){if(out_pin[p]!=v)out_edges[p]++;out_pin[p]=v;}}
 static inline int digitalRead(int p){return fake_pin[p];}
 extern int bl_duty;
-static inline void ledcSetup(int,int,int){} static inline void ledcAttachPin(int,int){} static inline void ledcWrite(int,int d){bl_duty=d;}
+static inline void ledcSetup(int,int,int){} static inline void ledcAttachPin(int,int){} extern int ledc_changes[16]; static inline void ledcWrite(int ch,int d){if(ch==0)bl_duty=d; else if(ch>0&&ch<16)ledc_changes[ch]++;}
 struct String{std::string s; String(const char*c=""):s(c){} String(const std::string&c):s(c){} const char*c_str()const{return s.c_str();} size_t length()const{return s.size();} };
 inline String operator+(const String&a,const String&b){return String(a.s+b.s);}
 struct IPAddress{int a,b,c,d; IPAddress(int a=0,int b=0,int c=0,int d=0):a(a),b(b),c(c),d(d){} String toString()const{char t[32];snprintf(t,32,"%d.%d.%d.%d",a,b,c,d);return String(t);}};

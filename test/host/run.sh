@@ -2,7 +2,7 @@
 # Host-side test of the real firmware code (UI, MAVLink/NMEA, settings, alerts,
 # LEDs, web page) on a PC, using stubs for the ESP32/Arduino parts.
 # Usage: test/host/run.sh [variant ...]     (default: all variants)
-# Variants: tdisplay_relay round_relay tdisplay_wifi tdisplay_espnow plain
+# Variants: tdisplay_relay round_relay tdisplay_wifi tdisplay_espnow plain s032_relay s032_wifi
 # Needs: g++, gcc, git, make-style shell tools. First run fetches LVGL and MAVLink.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -46,8 +46,9 @@ build_run() { # name, flags...
   [ $status -eq 0 ] || { grep FAIL "$out/output.txt" || true; echo "$name: tests FAILED ($status)"; exit 1; }
 }
 
-ALL="tdisplay_relay round_relay tdisplay_wifi tdisplay_espnow plain"
+ALL="tdisplay_relay round_relay tdisplay_wifi tdisplay_espnow plain s032_relay s032_wifi"
 TD="-DLED_PIN=27 -DLED_COUNT=8 -DBUZZER_PIN=32 -DTFT_BL=4"
+S032="-DDISPLAY_S032=1 -DBUZZER_PIN=26 -DBUZZER_TONE_HZ=2500 -DTFT_BL=27"
 for v in ${@:-$ALL}; do
   case $v in
     tdisplay_relay) build_run $v -DDISPLAY_TDISPLAY=1 -DRELAY_WIFI=1 $TD ;;
@@ -55,6 +56,8 @@ for v in ${@:-$ALL}; do
     tdisplay_wifi)  build_run $v -DDISPLAY_TDISPLAY=1 -DTELEMETRY_VIA_WIFI=1 $TD ;;
     tdisplay_espnow) build_run $v -DDISPLAY_TDISPLAY=1 -DTELEMETRY_VIA_ESPNOW=1 $TD ;;
     plain)          build_run $v -DTFT_BL=3 ;;
+    s032_relay)     build_run $v $S032 -DRELAY_WIFI=1 ;;
+    s032_wifi)      build_run $v $S032 -DTELEMETRY_VIA_WIFI=1 ;;
     *) echo "unknown variant $v"; exit 2 ;;
   esac
 done

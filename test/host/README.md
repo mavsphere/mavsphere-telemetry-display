@@ -6,7 +6,7 @@ the ESP32 and Arduino parts. LVGL is compiled for real and draws into a
 framebuffer, so the screens can be checked pixel for pixel.
 
 ```sh
-test/host/run.sh                    # all five variants
+test/host/run.sh                    # all variants (T-Display, round, ESP32-2432S032)
 test/host/run.sh tdisplay_relay     # just one
 test/host/fuzz.sh                   # fuzz the parsers (see docs/development.md)
 ```
