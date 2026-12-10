@@ -12,6 +12,24 @@
 | LilyGo T-Display (original ESP32) | GPIO25 (RX), GPIO26 (TX) | LED strip data on GPIO27, buzzer on GPIO32. Buttons on GPIO0 (A) and GPIO35 (B). The T-Display S3 needs different settings |
 | Plain ESP32 (`gateway` build) | GPIO16 (RX2) | Listens only; relays over Wi-Fi |
 
+### Round board: battery, charging and the side button
+
+- **Battery:** a single-cell 3.7 V LiPo on the 1.25 mm 2-pin connector. A 380 mAh cell
+  works. **Check the polarity before plugging in:** match the board's + and - markings
+  to the battery's red and black wires, and swap the pins in the plug if they differ.
+- **Charging:** plug in USB-C. The charger and boost chip is an IP5306. The ESP32 can't
+  read it: there is no battery-voltage pin, no charge-status pin and no way to see USB
+  power (the six pins that can read analogue voltages are all used by the display and
+  touch). So the firmware has no battery gauge or charging indicator for the
+  display's own cell. The battery page shows the *aircraft's* battery from telemetry.
+- **Side button:** a push-button wired to the charger chip, not to the ESP32. On the
+  unit tested here, **hold it for 8 to 10 seconds to switch off**, with USB unplugged
+  (USB keeps it powered). A short press switches it on again. Other units may behave
+  differently (some charger chips use a double press). Press it with a cocktail stick
+  through the case hole.
+- **Easier off switch:** put a slide switch in one battery wire, or unplug the battery
+  connector.
+
 Pin numbers come from published pinouts. If something doesn't match your unit,
 change them at the top of `src/main.cpp` (or `src/gateway_main.cpp`).
 
